@@ -428,6 +428,13 @@
     .step > .step-num{ left:10px; top:8px; }
   }
   /* ==== end §3d ==== */
+  /* v6.9 (01-Dec-2026): time-zone warning and day badges show on tap, click or hover */
+  /* GGP point tips v1 (01-Dec-2026, App Conventions): tap or click a chart point for its details; hover shows it with a mouse */
+  [data-tip]{ cursor:pointer; }
+  [data-tip]:hover circle.pt{ stroke:#e7e4dc; stroke-width:1.5; }
+  .ggp-tip{ position:fixed; z-index:60; max-width:280px; background:#0f141b; border:1px solid var(--bezel-hi, #3a4454); border-radius:6px; padding:7px 10px; font:400 12.5px/1.45 'IBM Plex Sans', sans-serif; color:#e7e4dc; box-shadow:0 6px 18px rgba(0,0,0,.45); pointer-events:none; }
+  .ggp-tip b{ font-weight:600; color:#fff; }
+  .ggp-tip .m{ color:var(--text-muted, #8b93a1); font-size:11.5px; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
 <!-- GGP-FOOTER-CSS START v1.16 · 25-Nov-2026 · shared footer styles + language core, App Conventions §5b · master: Control Panel repo tools/ggp-footer -->
@@ -595,7 +602,7 @@
 
   <div class="title-row">
     <h1>Day's Flight Schedule</h1>
-    <span class="ver mono">v6.8</span>
+    <span class="ver mono">v6.9</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Plan a flying day of up to five legs. Pick the time you want to plan around (wheels up, an arrival, or leaving home) and enter it, then each leg's airports, ETE and fuel. The schedule works out every clock time, from leaving home to arriving final destination.</p>
 
@@ -1312,7 +1319,7 @@ function stateFromArr(arr){
     if (f.day){   // day change sits at the left of the shaded cell, so the time stays on the right edge
       const d = el('span', 'day');
       d.textContent = (f.day > 0 ? '+' : '−') + Math.abs(f.day) + 'd';
-      d.title = (f.day > 0 ? '+' : '−') + Math.abs(f.day) + (Math.abs(f.day) === 1 ? ' day' : ' days');
+      d.setAttribute('data-tip', (f.day > 0 ? '+' : '−') + Math.abs(f.day) + (Math.abs(f.day) === 1 ? ' day' : ' days') + '\nrelative to the day the schedule starts');
       node.appendChild(d);
     }
     node.appendChild(document.createTextNode(f.t));
@@ -1552,7 +1559,9 @@ function stateFromArr(arr){
         else { const u = el('span', 'tzu'); u.textContent = parts[0]; const sp = el('span', 'tzs'); sp.textContent = ' \u00b7 '; const d = el('span'); d.textContent = parts[1]; a.tz.append(u, sp, d); }
       }
       a.tz.classList.toggle('warn', bz.warn);
-      a.tz.title = bz.warn ? 'No time zone on file for ' + id + '; its times use ' + (state.apts[0] || 'airport 1') + '\u2019s clock.' : '';
+      // v6.9: the warning shows on tap, click or hover (App Conventions 3e); a title showed on mouse hover only
+      if (bz.warn) a.tz.setAttribute('data-tip', 'No time zone on file for ' + id + '\nIts times use ' + (state.apts[0] || 'airport 1') + '\u2019s clock.'); else a.tz.removeAttribute('data-tip');
+      a.tz.removeAttribute('title');
     }
     ui.planAir.textContent = c.planAir == null ? '\u2014' : c.planAir.toFixed(1) + ' h';
     ui.planAirSub.textContent = c.planAir == null ? '' : '(' + fmtDur(c.planAirMin) + ')';
@@ -2354,5 +2363,35 @@ function stateFromArr(arr){
 })();
 </script>
 <!-- GGP-FOOTER-JS END -->
+<script>
+  // ---------- GGP point tips v1 (App Conventions): any SVG/HTML element with data-tip="line 1\nline 2…" shows a small card ----------
+  // Tap or click pins it (tap elsewhere, a real scroll or Esc closes); with a mouse, hovering shows it too. First line bold; a line starting "#" is muted.
+  (function(){
+    let tip = null, pinned = null, y0 = 0;
+    const box = () => { if (!tip){ tip = document.createElement('div'); tip.className = 'ggp-tip'; tip.setAttribute('role', 'tooltip'); tip.hidden = true; document.body.appendChild(tip); } return tip; };
+    const escT = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const show = (el, x, y) => {
+      const t = box();
+      t.innerHTML = el.getAttribute('data-tip').split('\n').map((l, i) => i === 0 ? '<b>' + escT(l) + '</b>' : l.startsWith('#') ? '<div class="m">' + escT(l.slice(1)) + '</div>' : '<div>' + escT(l) + '</div>').join('');
+      t.hidden = false;
+      const r = t.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+      let left = x + 12, top = y + 12;
+      if (left + r.width > vw - 6) left = Math.max(6, x - r.width - 12);
+      if (top + r.height > vh - 6) top = Math.max(6, y - r.height - 12);
+      t.style.left = left + 'px'; t.style.top = top + 'px'; y0 = window.scrollY;
+    };
+    const hide = () => { if (tip) tip.hidden = true; pinned = null; };
+    document.addEventListener('click', e => {
+      const el = e.target.closest && e.target.closest('[data-tip]');
+      if (!el){ hide(); return; }
+      if (pinned === el){ hide(); return; }
+      pinned = el; show(el, e.clientX, e.clientY);
+    });
+    document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse' || pinned) return; const el = e.target.closest && e.target.closest('[data-tip]'); if (el) show(el, e.clientX, e.clientY); });
+    document.addEventListener('pointerout', e => { if (e.pointerType !== 'mouse' || pinned) return; const el = e.target.closest && e.target.closest('[data-tip]'); if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) hide(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+    window.addEventListener('scroll', () => { if (tip && !tip.hidden && Math.abs(window.scrollY - y0) > 40) hide(); }, { passive: true });   // a nudge doesn't close it
+  })();
+</script>
 </body>
 </html>
