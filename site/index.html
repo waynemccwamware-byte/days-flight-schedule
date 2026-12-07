@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Day's Flight Schedule V7.1 (07-Dec-2026): sync by email address instead of a sync code (Tracking Piston GA Accidents' sign-in: emailed link + 6-digit code, 30 min; the asking page signs itself in). A device with an old code keeps syncing until it signs in; its list then moves to the account. Old codes stop on 01-Feb-2027. -->
 <!-- Day's Flight Schedule V7.0 (07-Dec-2026): the two Claude buttons become "Create/update trip in ForeFlight & PlaneWX" (from the airports, date, start-here time and turnarounds on screen) and "Pull trip from ForeFlight; send to PlaneWX"; fill-in links take keep=1 (keep this screen's notes and times) and plan=<anchor>. V6.5 (10-Nov-2026): sync server reads strongly consistent (sync.mjs); turning sync on/off or joining waits for a running sync. V6.4 (10-Nov-2026): second ForeFlight button brings in the day's saved Flights; fuel = trip burn + taxi. V6.2 (19-Oct-2026): box-1 buttons moved to the title row. V6 (15-Oct-2026): flight date + per-airport local times (airport-tz.json); based on V5 -->
 <html lang="en">
 <head>
@@ -637,7 +638,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Day's Flight Schedule</h1>
-    <span class="ver mono">v7.0</span>
+    <span class="ver mono">v7.1</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Plan a flying day of up to five legs. Pick the time you want to plan around (wheels up, an arrival, or leaving home) and enter it, then each leg's airports, ETE and fuel. The schedule works out every clock time, from leaving home to arriving final destination.</p>
 
@@ -710,21 +711,22 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
         <div class="savemsg" id="saveMsg" role="status" aria-live="polite"></div>
         <div class="syncbox" id="syncBox">
           <div class="syncline"><span class="syncdot" id="syncDot"></span><span id="syncStatus">Sync is off. Saves stay on this device.</span></div>
-          <div class="syncbtns" id="syncOffBtns">
-            <button class="btn" id="btnSyncOn" type="button">Turn on sync</button>
-            <button class="btn" id="btnSyncHave" type="button">I have a sync code</button>
-          </div>
-          <div class="saverow" id="syncJoinRow" hidden>
-            <input class="fld savename mono" id="syncCodeIn" type="text" maxlength="16" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Sync code">
-            <button class="btn primary" id="btnSyncJoin" type="button">Join</button>
+          <div id="syncSignIn">
+            <div class="saverow">
+              <input class="fld savename" id="syncEmail" type="email" maxlength="200" placeholder="you@example.com" autocomplete="email" autocapitalize="off" spellcheck="false" aria-label="Email address">
+              <button class="btn primary" id="btnSyncSend" type="button">Email me a sign-in code</button>
+            </div>
+            <div class="saverow" id="syncOtpRow" hidden>
+              <input class="fld savename mono" id="syncOtp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6-digit code" aria-label="Sign-in code">
+              <button class="btn primary" id="btnSyncVerify" type="button">Sign in</button>
+            </div>
           </div>
           <div class="syncbtns" id="syncOnBtns" hidden>
             <button class="btn" id="btnSyncNow" type="button">Sync now</button>
-            <button class="btn" id="btnSyncCopy" type="button">Copy code</button>
-            <button class="btn" id="btnSyncOff" type="button">Turn off on this device</button>
+            <button class="btn" id="btnSyncOut" type="button">Sign out on this device</button>
           </div>
-          <p class="hint synchint" id="syncHint">Turning on sync gives you a code. Enter it once on each of your other devices, and they all keep one list. Anyone with the code can see these saves, so treat it like a password.</p>
-          <div class="syncdemo" id="syncDemo" hidden>Demo mode: this preview can't reach the app's server, so sync goes to a stand-in server inside this browser. <button type="button" id="btnDemoOther">Simulate another device saving a schedule</button></div>
+          <p class="hint synchint" id="syncHint">Sign in with your email address on each of your devices, and they all keep one list. We email you a link and a 6-digit code: tap the link (in any browser) or type the code here.</p>
+          <div class="syncdemo" id="syncDemo" hidden>Demo mode: this preview can't reach the app's server, so sync goes to a stand-in server inside this browser. Any email works; the code is 123456. <button type="button" id="btnDemoOther">Simulate another device saving a schedule</button></div>
         </div>
       </div>
     </section>
@@ -1754,47 +1756,36 @@ function stateFromArr(arr){
   $('btnSave').addEventListener('click', saveCurrent);
   $('saveName').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); saveCurrent(); } });
 
-  // ---- sync (V4): one saved list shared by all your devices, keyed by a sync code ----
-  // The list lives on this app's own Netlify site (netlify/functions/sync). Each device keeps a full
-  // local copy and works offline; a sync sends this device's list + deletions, the server merges and
-  // returns the combined list. Same name = same schedule; the newer save wins; a delete wins over
-  // anything saved before it. Off netlify.app (or with ?demo=1) a stand-in server in this browser is used.
+  // ---- sync (V4; V7.1 accounts by email): one saved list shared by all your devices ----
+  // The list lives on this app's own Netlify site (netlify/functions/sync), under your account. You sign in with
+  // your email address (Tracking Piston GA Accidents' pattern): we email a link and a 6-digit code; the page that
+  // asked signs itself in either way. Each device keeps a full local copy and works offline; a sync sends this
+  // device's list + deletions, the server merges and returns the combined list. Same name = same schedule; the
+  // newer save wins; a delete wins over anything saved before it. Off netlify.app (or with ?demo=1) a stand-in
+  // server in this browser is used.
+  // Old sync codes (V4 to V7.0): a device that still has one keeps syncing with it until it signs in (or until
+  // 01-Feb-2027); its first signed-in sync sends the code, and the server merges that list into the account.
   const sync = (() => {
-    const SKEY = 'dfs.sync.v1', DEMO_KEY = 'dfs.syncdemo.v1';
+    const SKEY = 'dfs.sync.v1', DEMO_KEY = 'dfs.syncdemo.v2';
     const ENDPOINT = '/.netlify/functions/sync';
-    const ALPH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0/O or 1/I/L, so a code can be read aloud or retyped
     const TOMB_DAYS = 120;
     const demo = /(?:^\?|&)demo=1(?:&|$)/.test(location.search) || !/\.netlify\.app$/.test(location.hostname);
-    let cfg = readCfg(), busy = false, again = false, timer = null, errText = '';
-    // resolves once no sync pass is running (V6.5: turning on or joining waits, so a pass still running
-    // with the old code can't finish into the new code's settings, and a join is always checked)
+    let cfg = readCfg(), busy = false, again = false, timer = null, errText = '', moved = false;
+    let rid = '', waitTimer = null;
     function idle(){ return new Promise(r => { const t = () => (busy ? setTimeout(t, 100) : r()); t(); }); }
 
     function readCfg(){
       try {
         const c = JSON.parse(localStorage.getItem(SKEY) || 'null');
         if (c && typeof c === 'object') return {
+          session: typeof c.session === 'string' ? c.session : '', email: typeof c.email === 'string' ? c.email : '',
           code: typeof c.code === 'string' ? c.code : '', last: typeof c.last === 'string' ? c.last : '',
           tomb: (c.tomb && typeof c.tomb === 'object') ? c.tomb : {}, dirty: !!c.dirty };
       } catch (e) {}
-      return { code: '', last: '', tomb: {}, dirty: false };
+      return { session: '', email: '', code: '', last: '', tomb: {}, dirty: false };
     }
     function writeCfg(){ try { localStorage.setItem(SKEY, JSON.stringify(cfg)); } catch (e) {} }
-    function newCode(){
-      let s = '';
-      while (s.length < 12){
-        const b = new Uint8Array(16); crypto.getRandomValues(b);
-        for (let i = 0; i < b.length && s.length < 12; i++) if (b[i] < 248) s += ALPH[b[i] % 31];   // 248 = 8*31: no bias
-      }
-      return fmtCode(s);
-    }
-    function fmtCode(s){ return s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8, 12); }
-    function normCode(input){
-      const s = String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (s.length !== 12) return '';
-      for (const ch of s) if (ALPH.indexOf(ch) < 0) return '';
-      return fmtCode(s);
-    }
+    const on = () => !!(cfg.session || (cfg.code && !moved));
     // Same merge as the server's (netlify/functions/sync.mjs); keep the two identical.
     function merge(a, b){
       const items = new Map(), tomb = {};
@@ -1823,51 +1814,59 @@ function stateFromArr(arr){
     // ---- server (real, or the demo stand-in) ----
     function demoRead(){ try { return JSON.parse(localStorage.getItem(DEMO_KEY) || '{}') || {}; } catch (e) { return {}; } }
     function demoWrite(all){ try { localStorage.setItem(DEMO_KEY, JSON.stringify(all)); } catch (e) {} }
-    async function call(code, doc, mustExist){
-      if (demo){
-        await new Promise(r => setTimeout(r, 400));
-        const all = demoRead();
-        if (mustExist && !all[code]){ const e = new Error('not found'); e.status = 404; throw e; }
-        const merged = merge(all[code], doc);
-        all[code] = merged; demoWrite(all);
-        return merged;
-      }
+    async function demoCall(op, body){
+      await new Promise(r => setTimeout(r, 400));
+      const all = demoRead();
+      const err = (status, msg) => { const e = new Error(msg); e.status = status; throw e; };
+      if (op === 'signin'){ if (!/@/.test(body.email || '')) err(400, 'That isn’t an email address.'); return { ok: true, rid: '' }; }
+      if (op === 'verify'){ if (String(body.otp || '').replace(/\D/g, '') !== '123456') err(400, 'That code isn’t right. (Demo: 123456.)');
+        return { email: body.email, session: 'demo.' + String(body.email).toLowerCase() }; }
+      if (op === 'sync'){ const k = cfg.session; all[k] = merge(all[k], body); demoWrite(all); return { ...all[k], email: cfg.email }; }
+      return { ok: true };
+    }
+    async function call(op, body){
+      if (demo) return demoCall(op, body || {});
       const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
       try {
-        const r = await fetch(ENDPOINT, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal, cache: 'no-store',
-          body: JSON.stringify({ code: code, join: !!mustExist, items: doc.items, tomb: doc.tomb })
-        });
-        if (!r.ok){ const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
-        return await r.json();
+        const headers = { 'Content-Type': 'application/json' };
+        if (cfg.session) headers['X-Session'] = cfg.session;
+        const r = await fetch(ENDPOINT + (op ? '?op=' + op : ''), {
+          method: 'POST', headers: headers, signal: ctl.signal, cache: 'no-store', body: JSON.stringify(body || {}) });
+        let j = {}; try { j = await r.json(); } catch (e) {}
+        if (!r.ok){ const e = new Error(j.message || j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+        return j;
       } finally { clearTimeout(to); }
     }
 
     // ---- one sync pass ----
-    async function run(mustExist){
-      if (!cfg.code) return true;
+    async function run(){
+      if (!on()) return true;
       if (busy){ again = true; return true; }
       busy = true; errText = ''; show();
       let ok = true;
       try {
         const local = { items: readSaves(), tomb: cfg.tomb };
-        const res = await call(cfg.code, local, mustExist);
+        const res = cfg.session
+          ? await call('sync', { items: local.items, tomb: local.tomb, code: cfg.code || undefined })
+          : await call('', { code: cfg.code, items: local.items, tomb: local.tomb });
         const merged = merge(local, res);
         writeSaves.quiet = true; writeSaves(merged.items); writeSaves.quiet = false;
         cfg.tomb = merged.tomb; cfg.last = new Date().toISOString(); cfg.dirty = false;
+        if (cfg.session && res.movedCode && res.movedCode === cfg.code) cfg.code = '';   // old code's list is in the account now
+        if (res.email) cfg.email = res.email;
         renderSaves();
       } catch (e) {
-        ok = false;
-        if (mustExist && e.status === 404){ busy = false; throw e; }
-        cfg.dirty = true;
-        errText = e.name === 'AbortError' ? 'timed out' : (e.status ? 'server said ' + e.status : (navigator.onLine === false ? 'offline' : 'no connection'));
+        ok = false; cfg.dirty = true;
+        if (e.status === 401 && cfg.session){ cfg.session = ''; errText = ''; setSaveMsg('You were signed out on this device. Sign in again to keep syncing; your saves are safe here.'); }
+        else if (e.status === 410 && !cfg.session){ moved = true; errText = ''; }
+        else errText = e.name === 'AbortError' ? 'timed out' : (e.status ? 'server said ' + e.status : (navigator.onLine === false ? 'offline' : 'no connection'));
       }
       writeCfg();
       busy = false; show();
       if (again){ again = false; run(); }
       return ok;
     }
-    function soon(){ if (!cfg.code) return; cfg.dirty = true; writeCfg(); clearTimeout(timer); timer = setTimeout(() => run(), 700); }
+    function soon(){ if (!on()) return; cfg.dirty = true; writeCfg(); clearTimeout(timer); timer = setTimeout(() => run(), 700); }
     function tombstone(name){ cfg.tomb[String(name).toLowerCase()] = new Date().toISOString(); writeCfg(); }
 
     // ---- status line + buttons ----
@@ -1877,94 +1876,115 @@ function stateFromArr(arr){
       return d.toDateString() === new Date().toDateString() ? hm : fmtDate(iso) + ' ' + hm;
     }
     function show(){
-      const on = !!cfg.code, dot = $('syncDot'), st = $('syncStatus');
-      dot.className = 'syncdot' + (!on ? '' : busy ? ' busy' : errText ? ' err' : ' on');
+      const inn = !!cfg.session, dot = $('syncDot'), st = $('syncStatus');
+      dot.className = 'syncdot' + (!on() ? '' : busy ? ' busy' : errText ? ' err' : ' on');
       st.textContent = '';
-      if (!on){
-        st.textContent = 'Sync is off. Saves stay on this device.';
-      } else {
+      const tail = busy ? 'Syncing…'
+        : errText ? 'Couldn’t reach the sync server (' + errText + '). Your saves are safe here and will sync next time.'
+        : cfg.last ? 'Last synced ' + fmtWhen(cfg.last) + '.' : '';
+      if (inn){
+        const m = el('span', 'mono'); m.textContent = cfg.email || 'your account';
+        st.append('Sync on, ', m, '. ', tail);
+      } else if (cfg.code && !moved){
         const c = el('span', 'mono'); c.textContent = cfg.code;
-        st.append('Sync on, code ', c, '. ');
-        st.append(busy ? 'Syncing…'
-          : errText ? 'Couldn’t reach the sync server (' + errText + '). Your saves are safe here and will sync next time.'
-          : cfg.last ? 'Last synced ' + fmtWhen(cfg.last) + '.' : '');
+        st.append('Sync on with old code ', c, '. ', tail, ' Sync now uses your email address: sign in below and this list comes with you.');
+      } else if (cfg.code && moved){
+        st.textContent = 'Sync now uses your email address. Sign in below; this device’s saves come with you.';
+      } else {
+        st.textContent = 'Sync is off. Saves stay on this device.';
       }
-      $('syncOffBtns').hidden = on;
-      $('syncOnBtns').hidden = !on;
-      if (on) $('syncJoinRow').hidden = true;
+      $('syncSignIn').hidden = inn;
+      $('syncOnBtns').hidden = !inn;
       $('btnSyncNow').disabled = busy;
-      $('syncHint').textContent = on
-        ? 'Every save, update and delete goes to all devices using this code. If two devices change the same schedule, the newer save wins. Anyone with the code can see these saves.'
-        : 'Turning on sync gives you a code. Enter it once on each of your other devices, and they all keep one list. Anyone with the code can see these saves, so treat it like a password.';
-      $('saveHint').textContent = on
-        ? 'Save this schedule under a name and load it later, on any of your synced devices.'
-        : 'Save this schedule under a name and load it later. Turn on sync to keep the same list on all your devices.';
+      $('syncHint').textContent = inn
+        ? 'Every save, update and delete goes to all your devices signed in with this email. If two devices change the same schedule, the newer save wins.'
+        : 'Sign in with your email address on each of your devices, and they all keep one list. We email you a link and a 6-digit code: tap the link (in any browser) or type the code here.';
+      $('saveHint').textContent = inn
+        ? 'Save this schedule under a name and load it later, on any of your signed-in devices.'
+        : 'Save this schedule under a name and load it later. Sign in to keep the same list on all your devices.';
+      if (inn) { $('syncOtpRow').hidden = true; $('syncOtp').value = ''; }
       $('syncDemo').hidden = !demo;
     }
 
-    async function turnOn(){
+    // ---- sign-in ----
+    async function signedIn(j){
+      clearInterval(waitTimer); rid = '';
       await idle();
-      cfg = { code: newCode(), last: '', tomb: {}, dirty: true }; writeCfg();
+      cfg.session = j.session; cfg.email = j.email || cfg.email; cfg.dirty = true; moved = false; errText = '';
+      writeCfg(); show();
+      const n = readSaves().length;
       const ok = await run();
-      setSaveMsg(ok ? 'Sync is on. Your code is ' + cfg.code + '. Enter it on your other devices (Copy code puts it on the clipboard).'
-                    : 'Sync is on with code ' + cfg.code + ', but the server couldn’t be reached yet. It will retry.');
+      setSaveMsg(ok ? 'Signed in as ' + cfg.email + '. ' + (n ? 'This device’s saves are in your synced list.' : 'Your synced list is on this device.')
+                    : 'Signed in as ' + cfg.email + ', but the server couldn’t be reached yet. It will retry.');
     }
-    async function join(){
-      const code = normCode($('syncCodeIn').value);
-      if (!code){ setSaveMsg('A sync code is 12 letters and digits, like K7QM-4XRT-9PWD.'); $('syncCodeIn').focus(); return; }
-      await idle();
-      const before = readSaves().length;
-      cfg = { code: code, last: '', tomb: {}, dirty: true }; writeCfg();
+    async function send(){
+      const email = $('syncEmail').value.trim();
+      if (!email){ setSaveMsg('Enter your email address.'); $('syncEmail').focus(); return; }
+      $('btnSyncSend').disabled = true;
       try {
-        const ok = await run(true);
-        $('syncCodeIn').value = '';
-        if (!ok){ setSaveMsg('Code saved, but the server couldn’t be reached yet. It will retry.'); return; }
-        setSaveMsg('Joined. ' + (before ? 'This device’s ' + before + (before === 1 ? ' save was' : ' saves were') + ' added to the shared list.' : 'The shared list is now on this device.'));
-      } catch (e) {
-        cfg = { code: '', last: '', tomb: {}, dirty: false }; writeCfg(); show();
-        setSaveMsg('No synced list was found for ' + code + '. Check the code and try again.');
-      }
+        const j = await call('signin', { email: email });
+        rid = j.rid || ''; $('syncOtpRow').hidden = false; $('syncOtp').focus();
+        setSaveMsg('Sent to ' + email + '. Tap the link in the email, or type the code here. This page signs itself in either way.');
+        clearInterval(waitTimer); if (rid) waitTimer = setInterval(waitCheck, 3000);
+      } catch (e) { setSaveMsg(e.message); }
+      $('btnSyncSend').disabled = false;
     }
-    async function turnOff(){
+    async function waitCheck(){
+      if (!rid || cfg.session){ clearInterval(waitTimer); return; }
+      if (document.visibilityState !== 'visible') return;
+      try { const j = await call('waiting', { rid: rid }); if (j.session) await signedIn(j); }
+      catch (e) { clearInterval(waitTimer); setSaveMsg(e.message); }
+    }
+    async function verify(){
+      try { await signedIn(await call('verify', { email: $('syncEmail').value.trim(), otp: $('syncOtp').value })); }
+      catch (e) { setSaveMsg(e.message); }
+    }
+    async function signOut(){
       await idle();
-      cfg = { code: '', last: '', tomb: {}, dirty: false }; writeCfg(); errText = ''; show();
-      setSaveMsg('Sync is off on this device. Your saves stay here; other devices keep syncing.');
+      try { await call('signout', {}); } catch (e) { /* ends here either way */ }
+      cfg = { session: '', email: cfg.email, code: '', last: '', tomb: {}, dirty: false }; writeCfg(); errText = ''; show();
+      $('syncEmail').value = cfg.email;
+      setSaveMsg('Signed out on this device. Your saves stay here; your other devices keep syncing.');
     }
-    async function copyCode(){
-      try { await navigator.clipboard.writeText(cfg.code); setSaveMsg('Code copied: ' + cfg.code); }
-      catch (e) { setSaveMsg('Your sync code is ' + cfg.code); }
+    // link from the email: #s=<id>.<token>
+    async function fromLink(){
+      const m = /^#s=([a-z0-9]{16})\.([a-z0-9]{24})$/.exec(location.hash || '');
+      if (!m) return;
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      try { await signedIn(await call('verify', { id: m[1], lt: m[2] })); }
+      catch (e) { setSaveMsg(e.message); }
     }
     async function demoOther(){
-      if (!cfg.code){ setSaveMsg('Turn on sync first, then try this.'); return; }
+      if (!cfg.session){ setSaveMsg('Sign in first (any email, code 123456), then try this.'); return; }
       const all = demoRead(), now = new Date().toISOString();
       const name = 'From iPad ' + fmtWhen(now);
-      all[cfg.code] = merge(all[cfg.code], { items: [{ name: name, at: now, state: clone(exampleState()) }], tomb: {} });
+      all[cfg.session] = merge(all[cfg.session], { items: [{ name: name, at: now, state: clone(exampleState()) }], tomb: {} });
       demoWrite(all);
       await run();
       setSaveMsg('The pretend iPad saved “' + name + '”; this device picked it up on the next sync.');
     }
 
-    $('btnSyncOn').addEventListener('click', turnOn);
-    $('btnSyncHave').addEventListener('click', () => { $('syncJoinRow').hidden = false; $('syncCodeIn').focus(); });
-    $('btnSyncJoin').addEventListener('click', join);
-    $('syncCodeIn').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); join(); } });
+    if (cfg.email) $('syncEmail').value = cfg.email;
+    $('btnSyncSend').addEventListener('click', send);
+    $('syncEmail').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); send(); } });
+    $('btnSyncVerify').addEventListener('click', verify);
+    $('syncOtp').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); verify(); } });
     $('btnSyncNow').addEventListener('click', () => run());
-    $('btnSyncCopy').addEventListener('click', copyCode);
-    $('btnSyncOff').addEventListener('click', turnOff);
+    $('btnSyncOut').addEventListener('click', signOut);
     $('btnDemoOther').addEventListener('click', demoOther);
     // catch up when the app comes back to the front or the network returns
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && cfg.code && (cfg.dirty || Date.now() - new Date(cfg.last || 0) > 30000)) run();
+      if (document.visibilityState === 'visible' && on() && (cfg.dirty || Date.now() - new Date(cfg.last || 0) > 30000)) run();
     });
-    window.addEventListener('online', () => { if (cfg.code && cfg.dirty) run(); });
+    window.addEventListener('online', () => { if (on() && cfg.dirty) run(); });
     // while the app is on screen, check for other devices' changes every 2 minutes (paused in the background)
     // (checked every 15 s, so a pull happens 2:00-2:15 after the last sync, whatever caused that sync)
     const POLL_MS = 120000;
     setInterval(() => {
-      if (cfg.code && !busy && document.visibilityState === 'visible' && Date.now() - new Date(cfg.last || 0) >= POLL_MS) run();
+      if (on() && !busy && document.visibilityState === 'visible' && Date.now() - new Date(cfg.last || 0) >= POLL_MS) run();
     }, 15000);
 
-    return { soon: soon, tombstone: tombstone, run: run, show: show };
+    return { soon: soon, tombstone: tombstone, run: run, show: show, fromLink: fromLink };
   })();
 
   // ---- schedule link: the whole schedule travels in the address after "?s=" ----
@@ -2282,7 +2302,7 @@ function stateFromArr(arr){
 
   build();
   renderSaves();
-  sync.show(); sync.run();
+  sync.show(); sync.run(); sync.fromLink();
   // airport time zones (V6): same-site file; until it loads (or if it can't) the day runs on one clock, as before V6
   fetch('airport-tz.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(d => { setTzTable(d); recompute(); })
