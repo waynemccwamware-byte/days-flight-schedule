@@ -1773,7 +1773,7 @@ function stateFromArr(arr){
     let cfg = readCfg(), busy = false, again = false, timer = null, errText = '', moved = false;
     // V7.2 (07-Dec-2026): the sign-in request id is kept in localStorage (PKEY) so the wait survives iOS reloading
     // this page while you're in Gmail/Chrome; a failed check just tries again; coming back into view checks at once.
-    // Same as Tracking Piston GA Accidents v0.54 (App Conventions §8c, the shared email sign-in snippet).
+    // Same as Tracking Piston GA Accidents v0.54 (App Conventions §8d, the shared email sign-in snippet).
     const PKEY = 'dfs.signin.pending';
     let waitTimer = null;
     const pdGet = () => { try { const p = JSON.parse(localStorage.getItem(PKEY) || 'null'); return p && p.rid ? p : null; } catch (e) { return null; } };
