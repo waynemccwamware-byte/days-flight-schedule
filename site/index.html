@@ -2091,7 +2091,7 @@ function stateFromArr(arr){
     for (let i = 1; i <= N; i++) legs.push('Leg ' + i + ': ' + s.apts[i - 1] + ' to ' + s.apts[i] + ', pattern/approach ' + s.pat[i] + (i < N ? ', then turnaround ' + s.turn[i] + ' at ' + s.apts[i] : ''));
     return [
       'Please use my ForeFlight Mobile and PlaneWX connectors to create or update this flying day, then send it back to my Day\'s Flight Schedule app.',
-      'Instructions: ' + CLAUDE_HOWTO + ' (follow section 6, Create/update trip).',
+      'Use the flight-day-from-foreflight skill if you have it (Create/update trip). Otherwise the instructions are at ' + CLAUDE_HOWTO + ' (section 6). If you can read neither, stop and say so; do not improvise.',
       'App address for the link: ' + APP_HERE,
       'Date: ' + fmtDay(s.date) + ' (' + s.date + ')',
       'Start here: ' + anchorLabel(s.anchor, s) + ' = ' + hhmm(parseClock(s.wheels)) + ' local at ' + (s.apts[anchorApt(s.anchor, N)] || 'that airport') + ' (plan=' + s.anchor + ')',
@@ -2104,7 +2104,7 @@ function stateFromArr(arr){
   function claudeRequestPull(){
     return [
       'Please use my ForeFlight Mobile connector to bring the Flights I saved in ForeFlight for ' + fmtDay(state.date) + ' (' + state.date + ') into my Day\'s Flight Schedule app, and add each leg to PlaneWX with my PlaneWX connector.',
-      'Instructions: ' + CLAUDE_HOWTO + ' (follow section 5, Pull trip, then section 7, PlaneWX).',
+      'Use the flight-day-from-foreflight skill if you have it (Pull trip). Otherwise the instructions are at ' + CLAUDE_HOWTO + ' (section 5, then section 7). If you can read neither, stop and say so; do not improvise.',
       'App address for the link: ' + APP_HERE
     ].join('\n');
   }
