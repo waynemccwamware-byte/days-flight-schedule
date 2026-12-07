@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Day's Flight Schedule V6.5 (10-Nov-2026): sync server reads strongly consistent (sync.mjs); turning sync on/off or joining waits for a running sync. V6.4 (10-Nov-2026): second ForeFlight button brings in the day's saved Flights; fuel = trip burn + taxi. V6.2 (19-Oct-2026): box-1 buttons moved to the title row. V6 (15-Oct-2026): flight date + per-airport local times (airport-tz.json); based on V5 -->
+<!-- Day's Flight Schedule V7.0 (07-Dec-2026): the two Claude buttons become "Create/update trip in ForeFlight & PlaneWX" (from the airports, date, start-here time and turnarounds on screen) and "Pull trip from ForeFlight; send to PlaneWX"; fill-in links take keep=1 (keep this screen's notes and times) and plan=<anchor>. V6.5 (10-Nov-2026): sync server reads strongly consistent (sync.mjs); turning sync on/off or joining waits for a running sync. V6.4 (10-Nov-2026): second ForeFlight button brings in the day's saved Flights; fuel = trip burn + taxi. V6.2 (19-Oct-2026): box-1 buttons moved to the title row. V6 (15-Oct-2026): flight date + per-airport local times (airport-tz.json); based on V5 -->
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -637,7 +637,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Day's Flight Schedule</h1>
-    <span class="ver mono">v6.13</span>
+    <span class="ver mono">v7.0</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Plan a flying day of up to five legs. Pick the time you want to plan around (wheels up, an arrival, or leaving home) and enter it, then each leg's airports, ETE and fuel. The schedule works out every clock time, from leaving home to arriving final destination.</p>
 
@@ -653,7 +653,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
             <button class="btn" id="btnClear" type="button">Clear all</button>
           </div>
         </div>
-        <p class="hint">Airports, ETEs and fuel are yours to enter, or use the ForeFlight button below.</p>
+        <p class="hint">Airports, ETEs and fuel are yours to enter, or let Claude fill in ETE and fuel from ForeFlight with the buttons below.</p>
         <div class="legrow">
           <div class="seg" id="legSeg" role="group" aria-label="Number of legs"></div>
           <div class="anchorbox">
@@ -670,10 +670,10 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
         <p class="hint">The time you plan around is the one you type in (marked <span class="tag" style="margin:0">start here</span>); every other time works out from it. Switching doesn't move the schedule.</p>
         <div class="ffbox">
           <div class="ffbtns">
-            <button class="btn" id="btnClaudeFF" type="button">Get draft ETE/fuel from ForeFlight <strong>Maps tab</strong></button>
-            <button class="btn" id="btnClaudeFlights" type="button">Get/update full info from ForeFlight <strong>Flights tab</strong></button>
+            <button class="btn" id="btnClaudeFF" type="button">Create/update trip in <strong>ForeFlight</strong> &amp; <strong>PlaneWX</strong></button>
+            <button class="btn" id="btnClaudeFlights" type="button">Pull trip from <strong>ForeFlight</strong>; send to <strong>PlaneWX</strong></button>
           </div>
-          <p class="hint ffhint">Each opens Claude in a new window. Top: give Claude your airports and it runs each leg through ForeFlight. Bottom: Claude brings in the Flights saved in ForeFlight for this date (ETD, ETE, fuel, route), as last calculated in ForeFlight. To update them nearer the day, open each Flight in ForeFlight first so it recalculates with current winds, then tap again and Save over the same name. Tap the link Claude sends back to open the new day here. Fuel is trip burn plus taxi. Needs a Claude account and the <a href="https://claude.ai/customize/connectors/id/foreflight-mobile?q=foreflight" target="_blank" rel="noopener">ForeFlight Mobile connector</a> (any individual ForeFlight plan: Starter, Essential or Premium).</p>
+          <p class="hint ffhint">Each opens Claude; tap the link it sends back. Top: enter the date, start-here time, airports and turnarounds first; Claude creates or updates a ForeFlight Flight per leg, brings back ETE and fuel (trip + taxi), and adds each leg to PlaneWX. Bottom: Claude brings in this date's saved ForeFlight Flights and adds each leg to PlaneWX. Nothing is deleted in either app. Needs the <a href="https://claude.ai/customize/connectors/id/foreflight-mobile?q=foreflight" target="_blank" rel="noopener">ForeFlight Mobile</a> and <a href="https://www.planewx.ai/" target="_blank" rel="noopener">PlaneWX</a> connectors in Claude.</p>
         </div>
       </div>
     </section>
@@ -1998,7 +1998,10 @@ function stateFromArr(arr){
     if (time != null) time = String(parseClock(time) / 60 | 0).padStart(2, '0') + ':' + String(parseClock(time) % 60).padStart(2, '0');
     const date = sp.has('date') ? sp.get('date') : null;
     if (date != null && !okDate(date)) return { error: 'date' };
-    return { apts: apts, ete: ete, gal: gal, route: route, turn: turn, time: time, anchor: anchor, date: date };
+    const keep = sp.get('keep') === '1';   // V7: keep this screen's notes, pattern and home-side times (same airports only)
+    const plan = sp.has('plan') ? sp.get('plan') : null;   // V7: which time is "start here" after loading (wu1 if absent)
+    if (plan != null && !anchorOk(plan, N)) return { error: 'start-here time' };
+    return { apts: apts, ete: ete, gal: gal, route: route, turn: turn, time: time, anchor: anchor, date: date, keep: keep, plan: plan };
   }
   // A fill-in link starts a NEW day: app defaults (turnarounds 0:45, pattern 0:05, ...) plus what the link carries.
   function lastWheelsUp(){   // Wheels Up 1 on the screen now, as 24-hour HH:MM (the "last used" wheels-up time)
@@ -2008,7 +2011,10 @@ function stateFromArr(arr){
     return String(Math.floor(d / 60)).padStart(2, '0') + ':' + String(d % 60).padStart(2, '0');
   }
   function newDayFromPlain(p){
-    const s = blankState(), N = p.apts.length - 1;
+    const N = p.apts.length - 1;
+    const same = p.keep && state.legs === N && p.apts.every((a, k) => state.apts[k] === a);
+    const s = same ? JSON.parse(JSON.stringify(sanitize(state))) : blankState();   // V7 keep=1: start from this screen
+    p.keptScreen = same;
     s.legs = N;
     p.apts.forEach((a, k) => { s.apts[k] = a; });
     for (let i = 1; i <= N; i++){
@@ -2020,6 +2026,10 @@ function stateFromArr(arr){
     s.date = p.date || (okDate(state.date) ? state.date : tomorrowIso());   // no date in the link: keep the screen's
     if (p.time){ s.wheels = p.time; s.anchor = p.anchor; }
     else { s.wheels = lastWheelsUp(); s.anchor = 'wu1'; }   // no time in the link: keep the last wheels-up used
+    if (p.plan && p.plan !== s.anchor){   // V7: move "start here" without moving the schedule
+      const c = compute(s), m = anchorValue(c, p.plan);
+      if (m != null){ s.wheels = hhmm(m + c.tz.k[anchorApt(p.plan, N)].d); s.anchor = p.plan; }
+    }
     return sanitize(s);
   }
   async function applyLinkFromUrl(search, hash){
@@ -2038,7 +2048,7 @@ function stateFromArr(arr){
       }
       state = merged; save(); currentName = ''; hadCache = true;
       const n = plain.apts.length - 1;
-      showNotice('New day from ForeFlight: ' + plain.apts.join(' ') + ' on ' + fmtDay(merged.date) + ', ' + n + (n === 1 ? ' leg' : ' legs') + ' with ETE' + (plain.gal.length ? ' and fuel' : '') + ' filled in' + (plain.time ? '' : ' (no wheels-up time in the link, so your last one, ' + wuKept + ', was kept)') + '. ' + (plain.turn.length ? 'Turnarounds are from the link; other times' : 'Turnarounds and other times') + ' are the app defaults; check them, then Save.' + extra);
+      showNotice('New day from ForeFlight: ' + plain.apts.join(' ') + ' on ' + fmtDay(merged.date) + ', ' + n + (n === 1 ? ' leg' : ' legs') + ' with ETE' + (plain.gal.length ? ' and fuel' : '') + ' filled in' + (plain.time ? '' : ' (no wheels-up time in the link, so your last one, ' + wuKept + ', was kept)') + '. ' + (plain.keptScreen ? 'Your notes and other times were kept; check the schedule, then Save.' : (plain.turn.length ? 'Turnarounds are from the link; other times' : 'Turnarounds and other times') + ' are the app defaults; check them, then Save.') + extra);
       return true;
     }
     const q = /(?:^\?|&)s=([A-Za-z0-9_-]+)(?:&|$)/.exec(search || '');
@@ -2069,24 +2079,42 @@ function stateFromArr(arr){
   }
   $('btnLink').addEventListener('click', copyLink);
 
-  // ---- "Get draft ETE/fuel from ForeFlight Maps tab": opens Claude with the request already typed ----
+  // ---- V7 (07-Dec-2026): the two Claude buttons. Each opens Claude with the request already typed; claude.md has the steps ----
   const CLAUDE_NEW = 'https://claude.ai/new?q=';   // prefilled-prompt link (third-party documented; see App Conventions §7)
-  const CLAUDE_HOWTO = APP_LINK_BASE + 'claude.md';
-  function claudeRequest(){
+  // a Netlify deploy preview points Claude at its own claude.md and links, so the preview can be tried end to end
+  const APP_HERE = /--days-flight-schedule\.netlify\.app$/.test(location.hostname) ? location.origin + '/' : APP_LINK_BASE;
+  const CLAUDE_HOWTO = APP_HERE + 'claude.md';
+  // "Create/update trip in ForeFlight & PlaneWX": the day as typed on this screen goes to Claude
+  function claudeRequestCreate(){
+    const N = state.legs, s = state;
+    const legs = [];
+    for (let i = 1; i <= N; i++) legs.push('Leg ' + i + ': ' + s.apts[i - 1] + ' to ' + s.apts[i] + ', pattern/approach ' + s.pat[i] + (i < N ? ', then turnaround ' + s.turn[i] + ' at ' + s.apts[i] : ''));
     return [
-      'Please use my ForeFlight Mobile connector to plan a new day in my Day\'s Flight Schedule app.',
-      'Instructions and the link format to send back: ' + CLAUDE_HOWTO,
-      'Ask me for my airports in order on one line (e.g. KSBA KSDM MMSF MMLT = 3 legs), aircraft, performance profile and altitude.',
-      'Date: ' + fmtDay(state.date) + ' (' + state.date + ') unless I give another date.',
-      'Wheels Up 1: ' + lastWheelsUp() + ' (24-hour, local at the first airport) unless I give another time.'
+      'Please use my ForeFlight Mobile and PlaneWX connectors to create or update this flying day, then send it back to my Day\'s Flight Schedule app.',
+      'Instructions: ' + CLAUDE_HOWTO + ' (follow section 6, Create/update trip).',
+      'App address for the link: ' + APP_HERE,
+      'Date: ' + fmtDay(s.date) + ' (' + s.date + ')',
+      'Start here: ' + anchorLabel(s.anchor, s) + ' = ' + hhmm(parseClock(s.wheels)) + ' local at ' + (s.apts[anchorApt(s.anchor, N)] || 'that airport') + ' (plan=' + s.anchor + ')',
+      'Airports: ' + s.apts.slice(0, N + 1).join(' '),
+      legs.join('\n'),
+      'Home-side times: travel to airport ' + s.travel + ', preflight ' + s.pre + ', fueling ' + s.fuel + ', postflight ' + s.post + ', ground travel home ' + s.ground + '.'
     ].join('\n');
   }
-  // ---- "Get/update full info from ForeFlight Flights tab" (V6.4; "update" wording V6.7): Claude brings in the saved Flights for the app's date ----
-  function claudeRequestFlights(){
+  // "Pull trip from ForeFlight; send to PlaneWX": the Flights saved in ForeFlight for this date
+  function claudeRequestPull(){
     return [
-      'Please use my ForeFlight Mobile connector to bring the Flights I saved in ForeFlight for ' + fmtDay(state.date) + ' (' + state.date + ') into my Day\'s Flight Schedule app.',
-      'Instructions and the link format to send back: ' + CLAUDE_HOWTO + ' (follow section 5, Flights tab).'
+      'Please use my ForeFlight Mobile connector to bring the Flights I saved in ForeFlight for ' + fmtDay(state.date) + ' (' + state.date + ') into my Day\'s Flight Schedule app, and add each leg to PlaneWX with my PlaneWX connector.',
+      'Instructions: ' + CLAUDE_HOWTO + ' (follow section 5, Pull trip, then section 7, PlaneWX).',
+      'App address for the link: ' + APP_HERE
     ].join('\n');
+  }
+  function readyToCreate(){
+    const N = state.legs, miss = [];
+    for (let k = 0; k <= N; k++) if (!state.apts[k]) miss.push(k === 0 ? 'the first airport' : 'the airport for leg ' + k);
+    if (miss.length){ showNotice('Enter ' + miss.join(', ') + ' first, then tap Create/update again.'); return false; }
+    if (parseClock(state.wheels) == null){ showNotice('Enter the start here time first, then tap Create/update again.'); return false; }
+    if (!okDate(state.date)){ showNotice('Pick the date first, then tap Create/update again.'); return false; }
+    return true;
   }
   function openClaude(text){
     // a separate window beside this one on desktop browsers; phones and tablets open a tab instead (they have no separate windows)
@@ -2098,8 +2126,8 @@ function stateFromArr(arr){
       'popup=yes,width=' + W + ',height=' + H + ',left=' + L + ',top=' + T);
     if (!w) showNotice('Your browser blocked the new window. Allow pop-ups for this site, then tap the button again.');
   }
-  $('btnClaudeFF').addEventListener('click', () => openClaude(claudeRequest()));
-  $('btnClaudeFlights').addEventListener('click', () => openClaude(claudeRequestFlights()));
+  $('btnClaudeFF').addEventListener('click', () => { if (readyToCreate()) openClaude(claudeRequestCreate()); });
+  $('btnClaudeFlights').addEventListener('click', () => openClaude(claudeRequestPull()));
   window.addEventListener('hashchange', async () => { if (await applyLinkFromUrl()){ build(); renderSaves(); } });
 
   // ---- hand-off (V5): a schedule link opened in a NEW tab is passed to a Day's Flight Schedule window that is already
