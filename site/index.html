@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Day's Flight Schedule V7.4 (07-Dec-2026): no longer installable (Wayne: only the Control Panel is); manifest, install link and overlay removed, old service worker unregisters itself. V7.3 (07-Dec-2026): Install moved from the footer to a small link at the right of the title row, so the footer matches the other apps. V7.2 (07-Dec-2026): sign-in wait made iPhone-proof (request kept across a reload, retries after a failed check, checks at once on return), as Tracking v0.54. V7.1 (07-Dec-2026): sync by email address instead of a sync code (Tracking Piston GA Accidents' sign-in: emailed link + 6-digit code, 30 min; the asking page signs itself in). A device with an old code keeps syncing until it signs in; its list then moves to the account. Old codes stop on 01-Feb-2027. -->
+<!-- Day's Flight Schedule V7.5 (08-Dec-2026): mailbox: the Claude buttons make a one-time box id that Claude adds to its link (&box=); a link opened in another browser (iPhone: Safari, not the Control Panel window) leaves the day in that box on the sync server and the asking window fills it in. V7.4 (07-Dec-2026): no longer installable (Wayne: only the Control Panel is); manifest, install link and overlay removed, old service worker unregisters itself. V7.3 (07-Dec-2026): Install moved from the footer to a small link at the right of the title row, so the footer matches the other apps. V7.2 (07-Dec-2026): sign-in wait made iPhone-proof (request kept across a reload, retries after a failed check, checks at once on return), as Tracking v0.54. V7.1 (07-Dec-2026): sync by email address instead of a sync code (Tracking Piston GA Accidents' sign-in: emailed link + 6-digit code, 30 min; the asking page signs itself in). A device with an old code keeps syncing until it signs in; its list then moves to the account. Old codes stop on 01-Feb-2027. -->
 <!-- Day's Flight Schedule V7.0 (07-Dec-2026): the two Claude buttons become "Create/update trip in ForeFlight & PlaneWX" (from the airports, date, start-here time and turnarounds on screen) and "Pull trip from ForeFlight; send to PlaneWX"; fill-in links take keep=1 (keep this screen's notes and times) and plan=<anchor>. V6.5 (10-Nov-2026): sync server reads strongly consistent (sync.mjs); turning sync on/off or joining waits for a running sync. V6.4 (10-Nov-2026): second ForeFlight button brings in the day's saved Flights; fuel = trip burn + taxi. V6.2 (19-Oct-2026): box-1 buttons moved to the title row. V6 (15-Oct-2026): flight date + per-airport local times (airport-tz.json); based on V5 -->
 <html lang="en">
 <head>
@@ -626,7 +626,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Day's Flight Schedule</h1>
-    <span class="ver mono">v7.4</span>
+    <span class="ver mono">v7.5</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Plan a flying day of up to five legs. Pick the time you want to plan around (wheels up, an arrival, or leaving home) and enter it, then each leg's airports, ETE and fuel. The schedule works out every clock time, from leaving home to arriving final destination.</p>
 
@@ -2074,6 +2074,7 @@ function stateFromArr(arr){
   async function applyLinkFromUrl(search, hash){
     const own = search === undefined;   // reading this window's own address (not a hand-off from another tab)
     if (own){ search = location.search || ''; hash = location.hash || ''; }
+    if (boxOf(search)) clearBox(boxOf(search));   // V7.5: this window is taking the day, so stop watching its box
     const clearUrl = () => { if (own){ try { history.replaceState(null, '', location.pathname); } catch (e) {} } };
     const plain = parsePlainLink(search);
     if (plain){
@@ -2119,6 +2120,51 @@ function stateFromArr(arr){
   $('btnLink').addEventListener('click', copyLink);
 
   // ---- V7 (07-Dec-2026): the two Claude buttons. Each opens Claude with the request already typed; claude.md has the steps ----
+  // ---- mailbox (V7.5): Claude's link may open in another browser (on iPhone it always opens in Safari, which shares
+  // nothing with the Control Panel window). The page that asked Claude makes a one-time box id; Claude adds &box= to
+  // the link; the page the link opens drops the day in that box on the sync server; this window picks it up.
+  const BOX_KEY = 'dfs.box', BOX_URL = '/.netlify/functions/sync?op=', BOX_HOURS = 6;
+  let curBox = '';
+  function newBox(){
+    const a = new Uint8Array(32); crypto.getRandomValues(a);
+    curBox = Array.from(a, x => 'abcdefghijklmnopqrstuvwxyz0123456789'[x % 36]).join('');
+    try { localStorage.setItem(BOX_KEY, JSON.stringify({ id: curBox, exp: Date.now() + BOX_HOURS * 3600 * 1000 })); } catch (e) {}
+    watchBox();
+    return curBox;
+  }
+  function pendingBox(){
+    try { const b = JSON.parse(localStorage.getItem(BOX_KEY) || 'null'); return b && b.id && Date.now() < b.exp ? b.id : ''; } catch (e) { return ''; }
+  }
+  function clearBox(id){ if (!id || pendingBox() === id){ try { localStorage.removeItem(BOX_KEY); } catch (e) {} } }
+  function boxOf(search){ const m = /(?:^\?|&)box=([a-z0-9]{32})(?:&|$)/.exec(search || ''); return m ? m[1] : ''; }
+  async function boxCall(op, body){
+    const r = await fetch(BOX_URL + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+    if (!r.ok) throw new Error('mailbox ' + r.status);
+    return r.json();
+  }
+  let boxTimer = null, boxBusy = false;
+  async function checkBox(){
+    const id = pendingBox();
+    if (!id){ if (boxTimer){ clearInterval(boxTimer); boxTimer = null; } return; }
+    if (boxBusy || document.visibilityState !== 'visible') return;
+    boxBusy = true;
+    try {
+      const r = await boxCall('box-get', { box: id });
+      if (r && r.q){
+        clearBox(id);
+        if (await applyLinkFromUrl('?' + String(r.q).replace(/^\?/, ''), '')){ build(); renderSaves(); }
+        try { window.scrollTo(0, 0); } catch (e) {}
+      }
+    } catch (e) { /* offline or server busy: try again on the next tick */ }
+    boxBusy = false;
+  }
+  function watchBox(){
+    if (!boxTimer && pendingBox()) boxTimer = setInterval(checkBox, 3000);
+    checkBox();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') watchBox(); });
+  window.addEventListener('focus', watchBox);
+  window.addEventListener('pageshow', watchBox);
   const CLAUDE_NEW = 'https://claude.ai/new?q=';   // prefilled-prompt link (third-party documented; see App Conventions §7)
   // a Netlify deploy preview points Claude at its own claude.md and links, so the preview can be tried end to end
   const APP_HERE = /--days-flight-schedule\.netlify\.app$/.test(location.hostname) ? location.origin + '/' : APP_LINK_BASE;
@@ -2132,6 +2178,7 @@ function stateFromArr(arr){
       'Please use my ForeFlight Mobile and PlaneWX connectors to create or update this flying day, then send it back to my Day\'s Flight Schedule app.',
       'Use the flight-day-from-foreflight skill if you have it (Create/update trip). Otherwise the instructions are at ' + CLAUDE_HOWTO + ' (section 6). If you can read neither, stop and say so; do not improvise.',
       'App address for the link: ' + APP_HERE,
+      'At the end of the link add &box=' + curBox + ' (it brings the day back to the app window this request came from).',
       'Date: ' + fmtDay(s.date) + ' (' + s.date + ')',
       'Start here: ' + anchorLabel(s.anchor, s) + ' = ' + hhmm(parseClock(s.wheels)) + ' local at ' + (s.apts[anchorApt(s.anchor, N)] || 'that airport') + ' (plan=' + s.anchor + ')',
       'Airports: ' + s.apts.slice(0, N + 1).join(' '),
@@ -2144,7 +2191,8 @@ function stateFromArr(arr){
     return [
       'Please use my ForeFlight Mobile connector to bring the Flights I saved in ForeFlight for ' + fmtDay(state.date) + ' (' + state.date + ') into my Day\'s Flight Schedule app, and add each leg to PlaneWX with my PlaneWX connector.',
       'Use the flight-day-from-foreflight skill if you have it (Pull trip). Otherwise the instructions are at ' + CLAUDE_HOWTO + ' (section 5, then section 7). If you can read neither, stop and say so; do not improvise.',
-      'App address for the link: ' + APP_HERE
+      'App address for the link: ' + APP_HERE,
+      'At the end of the link add &box=' + curBox + ' (it brings the day back to the app window this request came from).'
     ].join('\n');
   }
   function readyToCreate(){
@@ -2165,8 +2213,8 @@ function stateFromArr(arr){
       'popup=yes,width=' + W + ',height=' + H + ',left=' + L + ',top=' + T);
     if (!w) showNotice('Your browser blocked the new window. Allow pop-ups for this site, then tap the button again.');
   }
-  $('btnClaudeFF').addEventListener('click', () => { if (readyToCreate()) openClaude(claudeRequestCreate()); });
-  $('btnClaudeFlights').addEventListener('click', () => openClaude(claudeRequestPull()));
+  $('btnClaudeFF').addEventListener('click', () => { if (readyToCreate()){ newBox(); openClaude(claudeRequestCreate()); } });
+  $('btnClaudeFlights').addEventListener('click', () => { newBox(); openClaude(claudeRequestPull()); });
   window.addEventListener('hashchange', async () => { if (await applyLinkFromUrl()){ build(); renderSaves(); } });
 
   // ---- hand-off (V5): a schedule link opened in a NEW tab is passed to a Day's Flight Schedule window that is already
@@ -2205,12 +2253,14 @@ function stateFromArr(arr){
       setTimeout(() => { if (!target) finish(false); }, 500);
     });
   }
-  function showSentCover(search, hash){
+  function showSentCover(search, hash, viaBox){
     sentAway = true;
     const cv = el('div', 'sentcover');
     const box = el('div', 'sentbox');
-    const h = el('h2'); h.textContent = 'Sent to your open schedule';
-    const t = el('p'); t.textContent = 'The new day was opened in the Day\u2019s Flight Schedule window you already had open. You can close this tab.';
+    const h = el('h2'); h.textContent = viaBox ? 'Sent back to your app window' : 'Sent to your open schedule';
+    const t = el('p'); t.textContent = viaBox
+      ? 'The day is waiting for the Day\u2019s Flight Schedule window you asked Claude from (on iPhone, usually the Control Panel). Switch back to it; it fills in within a few seconds. You can close this tab.'
+      : 'The new day was opened in the Day\u2019s Flight Schedule window you already had open. You can close this tab.';
     const again = el('button', 'btn'); again.type = 'button'; again.textContent = 'Open it here instead';
     again.addEventListener('click', () => { location.href = location.pathname + (search ? search + '&here=1' : '?here=1') + (hash || ''); });
     box.append(h, t, again); cv.appendChild(box); document.body.appendChild(cv);
@@ -2329,8 +2379,19 @@ function stateFromArr(arr){
   (async () => {
     const search = location.search || '', hash = location.hash || '';
     const hasLink = !!parsePlainLink(search) || /(?:^\?|&)s=/.test(search) || /^#d=/.test(hash);
-    if (hasLink && !/(?:^\?|&)here=1(?:&|$)/.test(search) && await handOff(search, hash)){ showSentCover(search, hash); return; }
+    const here = /(?:^\?|&)here=1(?:&|$)/.test(search);
+    if (hasLink && !here && await handOff(search, hash)){ showSentCover(search, hash); return; }
+    // V7.5 mailbox: the link came back to a different browser from the window that asked Claude (iPhone: Safari vs
+    // the Control Panel window). Leave the day in the box; that window fills it in when it is on screen again.
+    const box = boxOf(search);
+    if (hasLink && !here && box && pendingBox() !== box){
+      try {
+        await boxCall('box-put', { box: box, q: search.replace(/^\?/, '') });
+        showSentCover(search, hash, true); return;
+      } catch (e) { /* server not reachable: open the day here, as before */ }
+    }
     if (await applyLinkFromUrl()){ build(); renderSaves(); }
+    watchBox();
   })();
 })();
 
