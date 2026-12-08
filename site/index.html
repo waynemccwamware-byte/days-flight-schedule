@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Day's Flight Schedule V7.5 (08-Dec-2026): mailbox: the Claude buttons make a one-time box id that Claude adds to its link (&box=); a link opened in another browser (iPhone: Safari, not the Control Panel window) leaves the day in that box on the sync server and the asking window fills it in. V7.4 (07-Dec-2026): no longer installable (Wayne: only the Control Panel is); manifest, install link and overlay removed, old service worker unregisters itself. V7.3 (07-Dec-2026): Install moved from the footer to a small link at the right of the title row, so the footer matches the other apps. V7.2 (07-Dec-2026): sign-in wait made iPhone-proof (request kept across a reload, retries after a failed check, checks at once on return), as Tracking v0.54. V7.1 (07-Dec-2026): sync by email address instead of a sync code (Tracking Piston GA Accidents' sign-in: emailed link + 6-digit code, 30 min; the asking page signs itself in). A device with an old code keeps syncing until it signs in; its list then moves to the account. Old codes stop on 01-Feb-2027. -->
+<!-- Day's Flight Schedule V7.6 (08-Dec-2026): a link carrying another browser's box goes to the mailbox before the same-browser hand-off (a stale Safari tab took the day). V7.5 (08-Dec-2026): mailbox: the Claude buttons make a one-time box id that Claude adds to its link (&box=); a link opened in another browser (iPhone: Safari, not the Control Panel window) leaves the day in that box on the sync server and the asking window fills it in. V7.4 (07-Dec-2026): no longer installable (Wayne: only the Control Panel is); manifest, install link and overlay removed, old service worker unregisters itself. V7.3 (07-Dec-2026): Install moved from the footer to a small link at the right of the title row, so the footer matches the other apps. V7.2 (07-Dec-2026): sign-in wait made iPhone-proof (request kept across a reload, retries after a failed check, checks at once on return), as Tracking v0.54. V7.1 (07-Dec-2026): sync by email address instead of a sync code (Tracking Piston GA Accidents' sign-in: emailed link + 6-digit code, 30 min; the asking page signs itself in). A device with an old code keeps syncing until it signs in; its list then moves to the account. Old codes stop on 01-Feb-2027. -->
 <!-- Day's Flight Schedule V7.0 (07-Dec-2026): the two Claude buttons become "Create/update trip in ForeFlight & PlaneWX" (from the airports, date, start-here time and turnarounds on screen) and "Pull trip from ForeFlight; send to PlaneWX"; fill-in links take keep=1 (keep this screen's notes and times) and plan=<anchor>. V6.5 (10-Nov-2026): sync server reads strongly consistent (sync.mjs); turning sync on/off or joining waits for a running sync. V6.4 (10-Nov-2026): second ForeFlight button brings in the day's saved Flights; fuel = trip burn + taxi. V6.2 (19-Oct-2026): box-1 buttons moved to the title row. V6 (15-Oct-2026): flight date + per-airport local times (airport-tz.json); based on V5 -->
 <html lang="en">
 <head>
@@ -626,7 +626,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Day's Flight Schedule</h1>
-    <span class="ver mono">v7.5</span>
+    <span class="ver mono">v7.6</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Plan a flying day of up to five legs. Pick the time you want to plan around (wheels up, an arrival, or leaving home) and enter it, then each leg's airports, ETE and fuel. The schedule works out every clock time, from leaving home to arriving final destination.</p>
 
@@ -2380,11 +2380,13 @@ function stateFromArr(arr){
     const search = location.search || '', hash = location.hash || '';
     const hasLink = !!parsePlainLink(search) || /(?:^\?|&)s=/.test(search) || /^#d=/.test(hash);
     const here = /(?:^\?|&)here=1(?:&|$)/.test(search);
-    if (hasLink && !here && await handOff(search, hash)){ showSentCover(search, hash); return; }
     // V7.5 mailbox: the link came back to a different browser from the window that asked Claude (iPhone: Safari vs
     // the Control Panel window). Leave the day in the box; that window fills it in when it is on screen again.
+    // V7.6: this goes BEFORE the same-browser hand-off, so a stale tab in this browser can't take the day.
     const box = boxOf(search);
-    if (hasLink && !here && box && pendingBox() !== box){
+    const otherBrowser = hasLink && !here && box && pendingBox() !== box;
+    if (hasLink && !here && !otherBrowser && await handOff(search, hash)){ showSentCover(search, hash); return; }
+    if (otherBrowser){
       try {
         await boxCall('box-put', { box: box, q: search.replace(/^\?/, '') });
         showSentCover(search, hash, true); return;
