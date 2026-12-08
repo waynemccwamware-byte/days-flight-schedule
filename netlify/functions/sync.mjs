@@ -15,6 +15,9 @@
 //   POST ?op=sync {items, tomb, code?}      merge this device's list into the account's and return the result.
 //                                           `code` = the device's old sync code: its list is merged in once and
 //                                           the code then points to this account (codemap)
+//   POST ?op=box-put {box, q}               V7.5 mailbox: a day link opened in another browser (on iPhone, Claude's
+//                                           link opens in Safari, not the Control Panel window) leaves its query here
+//   POST ?op=box-get {box}                  {q} once (then deleted), or {waiting:true}; boxes last 6 hours
 //   GET  ?op=me                             {email}
 //   POST ?op=signout                        end this device's session
 //   POST ?op=delete                         delete the account and its list
@@ -24,7 +27,7 @@
 // asks that device to sign in (its own saves are merged then). Remove the code path and `codemap` after that date.
 //
 // Storage (Netlify Blobs, store `days-flight-schedule-sync`): <CODE without dashes> (old lists) · codemap
-// {code: id} · user/<id> · sess/<id> · list/<id> · emails {sha256(address): id} · signin-limits · req/<rid>
+// {code: id} · user/<id> · sess/<id> · list/<id> · emails {sha256(address): id} · signin-limits · req/<rid> · box/<box>
 //
 // The read before each merge goes to the uncached edge URL (strongly consistent, V6.5).
 // Merge rules must stay identical to merge() in site/index.html:
@@ -265,6 +268,24 @@ export default async (req, context) => {
       const u = await B.get('user/' + rq.id);
       if (!u) return reply(410, { error: 'Account not found' });
       return reply(200, { email: u.email, session: await newSession(B, u.id) });
+    }
+
+    // ---- mailbox (V7.5): no session needed; the 32-character box id made by the page that opened Claude is the key ----
+    if ((op === 'box-put' || op === 'box-get') && req.method === 'POST') {
+      const box = String(body.box || '');
+      if (!/^[a-z0-9]{32}$/.test(box)) return reply(400, { error: 'Bad request' });
+      const cur = await B.get('box/' + box);
+      const live = cur && Date.now() < cur.exp;
+      if (op === 'box-put') {
+        const q = String(body.q || '');
+        if (!q || q.length > 8000) return reply(400, { error: 'Bad request' });
+        if (live) return reply(200, { ok: true, already: true });   // first delivery wins
+        await B.set('box/' + box, { q, exp: Date.now() + 6 * 3600 * 1000 });
+        return reply(200, { ok: true });
+      }
+      if (!live) return reply(200, { waiting: true });
+      await B.del('box/' + box);
+      return reply(200, { q: cur.q });
     }
 
     // ---- everything below needs a session ----

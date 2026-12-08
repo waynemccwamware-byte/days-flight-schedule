@@ -47,6 +47,7 @@ https://days-flight-schedule.netlify.app/?apts=KSBA,KSDM,MMSF,MMLT&ete=1:56,1:42
 - `date`: the flight date as `YYYY-MM-DD`. Always include it.
 - `turn`: one `h:mm` per stop (legs minus 1), if 2 or more legs.
 - `route`: one note per leg separated by `|`, spaces written as `+`; percent-encode anything other than letters, digits, `+`, `.`, `-` and `|` (e.g. `:` as `%3A`, `;` as `%3B`).
+- `box`: if the pilot's message gives one ("add &box=..."), put it at the very end of the link, exactly as given. It brings the day back to the app window the request came from (on iPhone the link opens in Safari, which shares nothing with that window).
 - Section 6 only: add `keep=1` (the app keeps the pilot's notes, pattern and home-side times, since the airports are the same) and `plan=` with the value from the pilot's message (e.g. `plan=arr3`), so the same time stays marked "start here".
 
 ## 5. Pull trip: the saved Flights for the date
