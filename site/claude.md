@@ -67,7 +67,7 @@ If any check fails, show the flights found (from-to, departure local time, tail,
 
 **Per leg, from each flight's own fields:**
 - **ETE** = `flight_time_seconds` / 60, rounded to the nearest minute, as `h:mm`.
-- **Fuel** = `fuel.to_destination` + `fuel.taxi`, in US gallons (convert POUNDS as in section 3), one decimal. Example: 16.4 + 2.0 = 18.4.
+- **Fuel** = `fuel.to_destination` + taxi, where taxi is `fuel.taxi`, or the Flight's `aircraft.engine_start_taxi_takeoff_fuel_burn` when `fuel.taxi` is 0, in US gallons (convert POUNDS as in section 3), one decimal. Example: 16.4 + 2.0 = 18.4.
 - **Note** (the link's `route` entry for the leg, at most 200 characters): flight rules and cruise altitude, then the route, then the alternate if there is one, e.g. `IFR 6000: GVO V27 MQO V113 PRB JOBUS; alt KLVK`. No route saved: `direct`. Add the tail number to leg 1's note only, at the end: `; N211WP`.
 
 **Times.**
@@ -81,7 +81,7 @@ Then section 7 (PlaneWX), using these Flights.
 
 The pilot's message gives: the date; the **start here** time, which clock time it is (Depart Home, Wheels Up n, Arrive n, or Arrive destination = arrive home) and its `plan=` key; the airports; each leg's pattern/approach time and the turnaround at each stop; and the home-side times (travel to airport, preflight, fueling, postflight, ground travel home). Use those as given; do not ask for them again.
 
-**6a. Ask once, then wait for a yes.** Call `list_aircraft`. In one message, show the legs and ask the pilot to confirm or change:
+**6a. Ask once, then wait for a yes.** Call `list_aircraft`, and `list_flights` for the date (as in section 5) to see which legs already have a saved Flight; those keep their own route, altitude, rules and profile, and only their departure time changes. In one message, show the legs (marking which are existing Flights) and, for new Flights only, ask the pilot to confirm or change:
 - aircraft (default: the primary) and performance profile (default: the aircraft's default profile);
 - cruise altitude (required: suggest one, do not leave it to ForeFlight), flight rules (default: ForeFlight's), route per leg (default direct);
 - that you will create or update one ForeFlight Flight per leg and add each leg to PlaneWX.
@@ -93,7 +93,8 @@ Do not create or update anything before the pilot says yes.
 - Start here is a later time (Wheels Up n > 1, Arrive n, Arrive destination): it depends on the ETEs. Take a first Wheels Up 1 by assuming 1:30 per unknown ETE, run section 3 for each leg in order, solve Wheels Up 1 again from the start here time with those ETEs, and if it moved more than 15 minutes, run section 3 once more with the new times.
 
 **6c. Create or update the Flights.** Call `list_flights` for the date as in section 5. For each leg:
-- If a saved Flight on that date has the same `from` and `to`, update it with `update_flight_plan` (departure time, aircraft, profile, altitude, rules, route). Do not create a second one.
+- If a saved Flight on that date has the same `from` and `to`, update it with `update_flight_plan` sending `flight_plan_id` and `departure_time` **only**. ForeFlight owns everything else on a saved Flight (route, altitude, rules, aircraft, profile, alternate); never change those, even if they differ from what the pilot confirmed for new Flights. If its ETD already matches, don't update it. Do not create a second one.
+- For the section 3 timing of a leg with a saved Flight, call `calculate_route_performance` with its `flight_plan_id` and the new `departure_time` only.
 - Otherwise create it with `create_flight_plan` (from, to, departure time as an ISO instant with the departure airport's offset, aircraft id, profile id, `cruise_altitude_ft`, rules, route). Copy IDs exactly from `list_aircraft`.
 
 If other Flights on that date are not part of this chain (e.g. a leg the pilot removed), list them and say they were left alone and can be deleted in ForeFlight.
