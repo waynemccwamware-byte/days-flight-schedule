@@ -426,7 +426,7 @@
   .ggp-tip .m{ color:var(--text-muted, #8b93a1); font-size:11.5px; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
-<!-- GGP-FOOTER-CSS START v1.18 · 04-Dec-2026 · shared footer styles + language core, App Conventions §5b · master: Control Panel repo tools/ggp-footer -->
+<!-- GGP-FOOTER-CSS START v1.19 · 10-Dec-2026 · shared footer styles + language core, App Conventions §5b · master: Control Panel repo tools/ggp-footer -->
 <script>
 (function () {
   if (window.ggpLang) return;
@@ -735,7 +735,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
 
   <p class="fine">Planning aid only. Check every time and fuel figure against your own flight planning. Weather links open third-party sites; not every airport reports weather.</p>
 
-  <!-- GGP-FOOTER START v1.18 · 04-Dec-2026 · shared footer, App Conventions §5a · master: Control Panel repo tools/ggp-footer -->
+  <!-- GGP-FOOTER START v1.19 · 10-Dec-2026 · shared footer, App Conventions §5a · master: Control Panel repo tools/ggp-footer -->
 <footer class="ggp-footer" data-ggp-app="Day's Flight Schedule">
   <div class="ggp-back"><a href="https://geezer-geek-pilot-control-panel.netlify.app/" data-es="&larr; Volver a las apps de GeezerGeek Pilot">&larr; Back to GeezerGeek Pilot Apps</a></div>
   <div class="ggp-credit">Wayne McClelland (<a href="https://geezer-geek-pilot-control-panel.netlify.app/airports/" target="_blank" rel="noopener" data-es="aeropuertos visitados">airports visited</a>), <a href="https://youtube.com/@GeezerGeekPilot" target="_blank" rel="noopener">GeezerGeek Pilot</a>, <a href="https://geezer-geek-pilot-control-panel.netlify.app/reference" target="_blank" rel="noopener" data-es="Material de referencia">Reference Materials</a></div>
@@ -2407,7 +2407,7 @@ function stateFromArr(arr){
 // old service worker and its cache from browsers that installed V5-V7.3.
 if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
 </script>
-<!-- GGP-FOOTER-JS START v1.18 · 04-Dec-2026 · shared footer script, App Conventions §6a/§6b · master: Control Panel repo tools/ggp-footer -->
+<!-- GGP-FOOTER-JS START v1.19 · 10-Dec-2026 · shared footer script, App Conventions §6a/§6b · master: Control Panel repo tools/ggp-footer -->
 <script>
 (() => {
   if (window.__ggpFooter) return;
@@ -2434,7 +2434,8 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
     if (!btn) return;
     ev.preventDefault();
     if (navigator.share) {
-      try { await navigator.share({ title: SHARE_TITLE, text: SHARE_TEXT, url: SHARE_URL }); return; }
+      // v1.19: share sheet gets only title + link, so the message is just the preview card (Wayne, 10-Dec-2026); SHARE_TEXT stays for the email fallback
+      try { await navigator.share({ title: SHARE_TITLE, url: SHARE_URL }); return; }
       catch (err) { if (err && err.name === 'AbortError') return; /* else fall through */ }
     }
     try {
