@@ -1378,9 +1378,11 @@ function stateFromArr(arr){
           if (my !== seq) return;   // a newer keystroke owns the list
           let oaRows = [];
           if (oa && mode === 'name') oaRows = (oa.rows || []).filter(oaKeep).map(oaRow);
-          if (oa && mode === 'code' && oa.found && oa.airport){ const a = oa.airport; const r = { icao: a.icao || a.local || a.gps || a.ident, name: a.name, muni: a.muni, country: a.country }; if (oaKeep(r)) oaRows = [oaRow(r)]; }
+          if (oa && mode === 'code' && oa.found && oa.airport){ const a = oa.airport; const r = { icao: a.icao || a.local || a.gps || a.ident, name: a.name, muni: a.muni, country: a.country }; oaRows = [oaRow(r)]; }   // an ident typed exactly: kept even for a Mexican non-ICAO field
           const des = Q.replace(/^X(?=[A-Z0-9]{3}$)/, '');
-          const afRows = (af || []).filter(r => mode === 'name' ? words.every(w => r.t.includes(w)) : r.des === des).slice(0, 8);
+          const starts = r => fold(r.name).startsWith(Q) ? 0 : 1;   // names that start with what's typed first
+          const afRows = (af || []).filter(r => mode === 'name' ? words.every(w => r.t.includes(w)) : r.des === des)
+            .map((r, k) => ({ r, k })).sort((x, y) => starts(x.r) - starts(y.r) || x.k - y.k).map(x => x.r).slice(0, 8);
           rows = mode === 'name'
             ? [...oaRows.filter(r => r.na), ...afRows, ...oaRows.filter(r => !r.na)].slice(0, 14)
             : [...oaRows, ...afRows];
