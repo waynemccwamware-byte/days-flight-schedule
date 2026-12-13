@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Day's Flight Schedule V7.9 (12/13-Dec-2026, via Netlify preview; App Conventions §3j, Wayne): an airport band also takes an airport name or city: type a space or a 5th letter and a list of matches comes up (OurAirports via netlify/functions/ourairports.js, North America first, plus AFAC's Mexican airstrips via netlify/functions/afac.js); pick one to fill in its ident. Idents: ICAO, FAA, private fields, OurAirports codes (MX-0007), AFAC airstrips (SQA or XSQA, kept as XSQA, time zone of the nearest Mexican airport in mx-tz-points.json); a typed ident lists what it matches (e.g. SBY: Salisbury, MD and AFAC's Scorpion Bay). The field is a standard width (13-Dec-2026, Wayne) and says "ident or name", not "ICAO". A name typed but not picked goes back to the band's airport. -->
+<!-- Day's Flight Schedule V7.9 (12/13-Dec-2026, via Netlify preview; App Conventions §3j, Wayne): the airport bands use the GeezerGeek Pilot shared airport field (ggp-airport.js from the Control Panel): an ident (ICAO, FAA, private, OurAirports MX-0007, AFAC SQA/XSQA) or a name or city, one list as in Fly the Route; placeholder = the band's label (Origin airport, Stop 1 airport, Destination airport); standard width; text as typed; the band changes on a pick, Enter or leaving the field; nothing password managers read as login/contact. AFAC airstrips (XSQA) take the time zone of the nearest Mexican airport (mx-tz-points.json). Idents up to 8 characters. -->
 <!-- Day's Flight Schedule V7.8 (08-Dec-2026): on iPhone/iPad the Claude buttons go to claude.ai in the same page (no blank sheet); V7.7's sheet-close removed (iOS doesn't allow it). V7.6 (08-Dec-2026): a link carrying another browser's box goes to the mailbox before the same-browser hand-off (a stale Safari tab took the day). V7.5 (08-Dec-2026): mailbox: the Claude buttons make a one-time box id that Claude adds to its link (&box=); a link opened in another browser (iPhone: Safari, not the Control Panel window) leaves the day in that box on the sync server and the asking window fills it in. V7.4 (07-Dec-2026): no longer installable (Wayne: only the Control Panel is); manifest, install link and overlay removed, old service worker unregisters itself. V7.3 (07-Dec-2026): Install moved from the footer to a small link at the right of the title row, so the footer matches the other apps. V7.2 (07-Dec-2026): sign-in wait made iPhone-proof (request kept across a reload, retries after a failed check, checks at once on return), as Tracking v0.54. V7.1 (07-Dec-2026): sync by email address instead of a sync code (Tracking Piston GA Accidents' sign-in: emailed link + 6-digit code, 30 min; the asking page signs itself in). A device with an old code keeps syncing until it signs in; its list then moves to the account. Old codes stop on 01-Feb-2027. -->
 <!-- Day's Flight Schedule V7.0 (07-Dec-2026): the two Claude buttons become "Create/update trip in ForeFlight & PlaneWX" (from the airports, date, start-here time and turnarounds on screen) and "Pull trip from ForeFlight; send to PlaneWX"; fill-in links take keep=1 (keep this screen's notes and times) and plan=<anchor>. V6.5 (10-Nov-2026): sync server reads strongly consistent (sync.mjs); turning sync on/off or joining waits for a running sync. V6.4 (10-Nov-2026): second ForeFlight button brings in the day's saved Flights; fuel = trip burn + taxi. V6.2 (19-Oct-2026): box-1 buttons moved to the title row. V6 (15-Oct-2026): flight date + per-airport local times (airport-tz.json); based on V5 -->
 <html lang="en">
@@ -10,6 +10,8 @@
 <title>Day's Flight Schedule</title>
 <meta name="theme-color" content="#10141a">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+<!-- V7.9: shared airport field (App Conventions §3j). PREVIEW: Control Panel deploy preview 8; public: the Control Panel itself -->
+<script src="https://deploy-preview-8--geezer-geek-pilot-control-panel.netlify.app/ggp-airport.js?v=1"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -203,15 +205,6 @@
     color:var(--text-primary);
   }
   .grid .band .fld.apt-id::placeholder{ font:400 14px 'IBM Plex Sans', sans-serif; letter-spacing:0; }
-  /* V7.9 (App Conventions §3j): airport name search list under an airport band */
-  .aptsug{ position:fixed; z-index:60; min-width:260px; max-width:92vw; max-height:280px; overflow:auto; background:var(--bg-panel, #1b222c);
-    border:1px solid var(--amber); border-radius:6px; box-shadow:0 6px 18px rgba(0,0,0,.45); }
-  .aptsug div{ padding:7px 10px; cursor:pointer; font:400 13.5px 'IBM Plex Sans', sans-serif; color:var(--text-primary); border-bottom:1px solid var(--bezel); }
-  .aptsug div:last-child{ border-bottom:0; }
-  .aptsug div:hover, .aptsug div.on{ background:rgba(245,166,35,.15); }
-  .aptsug b{ font:600 13.5px 'IBM Plex Mono', monospace; color:var(--amber); margin-right:8px; }
-  .aptsug small{ color:var(--text-muted); }
-  .aptsug .none{ cursor:default; color:var(--text-muted); }
   .band .cap{ font-size:12.5px; color:var(--text-muted); }
   .band .links{ margin-left:auto; display:flex; gap:14px; font-size:13px; white-space:nowrap; }
 
@@ -1309,14 +1302,10 @@ function stateFromArr(arr){
     return e;
   }
 
-  // V7.9 (App Conventions §3j, Wayne): airport search for the airport bands, as comprehensive as the other apps.
-  // Sources: OurAirports (netlify/functions/ourairports.js: every airport, by code ?id= and by name ?q=) and AFAC's
-  // official Mexican aerodrome list (netlify/functions/afac.js, copied from Mexican Airstrips), whose airstrips go in as
-  // XSQA (the X-prefixed ident of the Mexican Airstrips ForeFlight pack); SQA or XSQA typed both find them. Mexican
-  // fields without an ICAO code come from AFAC, not OurAirports (same rule as Mexican Airstrips). North America first.
-  let AFAC = null, afacP = null, MXPTS = null;
-  const fold = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
-  const titleCase = t => String(t || '').toLowerCase().replace(/(^|[\s(/-])\S/g, m => m.toUpperCase());
+  // V7.9 (App Conventions §3j, Wayne): the airport bands use the GeezerGeek Pilot shared airport field (ggp-airport.js,
+  // served by the Control Panel): same sources, ranking and behaviour as every other app. Here only: an AFAC airstrip (XSQA)
+  // isn't in airport-tz.json, so it takes the time zone of the nearest Mexican airport in mx-tz-points.json.
+  let afacP = null, MXPTS = null;
   function nearestZone(lat, lon){
     if (!MXPTS) return null;
     let best = null, bd = 1e9; const c = Math.cos(lat * Math.PI / 180);
@@ -1324,89 +1313,17 @@ function stateFromArr(arr){
     return best == null ? null : MXPTS.zones[best];
   }
   function loadAfac(){
-    if (afacP) return afacP;
-    afacP = Promise.all([
-      fetch('/.netlify/functions/afac').then(r => r.json()),
-      fetch('mx-tz-points.json').then(r => r.json()),
-    ]).then(([a, p]) => {
+    if (afacP || !window.GGPAirport) return afacP;
+    afacP = Promise.all([GGPAirport.afac(), fetch('mx-tz-points.json').then(r => r.json())]).then(([af, p]) => {
       MXPTS = p;
-      AFAC = (a.records || []).filter(r => r.des && r.lat != null).map(r => {
-        const des = String(r.des).toUpperCase().replace(/\s+/g, '').replace(/^X(?=[A-Z0-9]{3}$)/, '');
-        const code = 'X' + des;
-        const z = nearestZone(r.lat, r.lon); if (z && !AFZ[code]) AFZ[code] = z;
-        return { code, des, name: titleCase(r.name), sub: [titleCase(r.muni), r.state ? titleCase(r.state) : '', 'AFAC'].filter(Boolean).join(', '),
-                 t: fold(r.name + ' ' + (r.muni || '') + ' ' + (r.state || '')) };
-      });
+      af.forEach(r => { const z = nearestZone(r.lat, r.lon); if (z && !AFZ[r.code]) AFZ[r.code] = z; });
       recompute();
-      return AFAC;
-    }).catch(e => { console.warn('AFAC list not loaded', e); afacP = null; return []; });
+    }).catch(e => { console.warn('AFAC list not loaded', e); afacP = null; });
     return afacP;
   }
   const afacIfNeeded = () => { if (state.apts.some(v => /^X[A-Z0-9]{3}$/.test(v || '') && !(TZ && TZ[v]))) loadAfac(); };
 
-  // One list, as in Fly the Route: whatever is typed is looked up both as an ident (OurAirports ?id=, AFAC designator) and as
-  // a name or city (OurAirports ?q=, AFAC names); idents first. The schedule changes only on a pick, Enter or leaving the field.
-  const aptSug = (() => {
-    let box = null, rows = [], on = -1, seq = 0, pickFn = null, timer = 0, lastInp = null;
-    const esc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const close = () => { seq++; clearTimeout(timer); if (box){ box.remove(); box = null; } rows = []; on = -1; };
-    const place = inp => { const r = inp.getBoundingClientRect(); box.style.left = Math.max(4, r.left) + 'px'; box.style.top = (r.bottom + 3) + 'px'; };
-    const draw = (inp, msg) => {
-      if (!box){ box = document.createElement('div'); box.className = 'aptsug'; box.setAttribute('role', 'listbox'); document.body.appendChild(box);
-        box.addEventListener('mousedown', e => { const d = e.target.closest('[data-i]'); if (d){ e.preventDefault(); pick(+d.dataset.i); } }); }
-      box.innerHTML = msg ? `<div class="none">${esc(msg)}</div>` : rows.map((a, k) => `<div role="option" data-i="${k}" class="${k === on ? 'on' : ''}"><b>${esc(a.code)}</b>${esc(a.name)} <small>${esc(a.sub)}</small></div>`).join('');
-      place(inp);
-    };
-    const pick = k => { const a = rows[k], f = pickFn; close(); if (a && f) f(a.code); };
-    const NA = { US: 0, CA: 0, MX: 0 };
-    const oaRow = a => ({ code: a.icao, name: a.name, sub: [a.muni, a.country].filter(Boolean).join(', '), na: a.country in NA });
-    const oaKeep = a => a && a.country !== 'MX' || /^MM[A-Z]{2}$/.test((a && a.icao) || '');   // Mexican non-ICAO fields: AFAC's
-    return {
-      close,
-      has: () => !!(box && rows.length && on >= 0),
-      follow(){ if (box && lastInp) place(lastInp); },
-      search(inp, onPick){
-        pickFn = onPick; lastInp = inp; clearTimeout(timer);
-        const q = inp.value.trim(), my = ++seq;
-        if (q.length < 3){ if (box){ box.remove(); box = null; } rows = []; on = -1; return; }
-        timer = setTimeout(async () => {
-          const Q = fold(q), words = Q.split(/\s+/).filter(Boolean);
-          const codeLike = /^[A-Z0-9-]{3,8}$/.test(Q), nameLike = (Q.match(/[A-Z]/g) || []).length >= 3;
-          if (!box) draw(inp, 'Searching…');
-          const [byId, byName, af] = await Promise.all([
-            codeLike ? fetch('/.netlify/functions/ourairports?id=' + encodeURIComponent(Q)).then(r => r.json()).catch(() => null) : null,
-            nameLike ? fetch('/.netlify/functions/ourairports?q=' + encodeURIComponent(q)).then(r => r.json()).catch(() => null) : null,
-            loadAfac(),
-          ]);
-          if (my !== seq) return;   // a newer keystroke owns the list
-          const des = Q.replace(/^X(?=[A-Z0-9]{3}$)/, '');
-          const starts = r => fold(r.name).startsWith(Q) ? 0 : 1;
-          const afCode = codeLike ? (af || []).filter(r => r.des === des) : [];
-          const afName = nameLike ? (af || []).filter(r => words.every(w => r.t.includes(w)))
-            .map((r, k) => ({ r, k })).sort((x, y) => starts(x.r) - starts(y.r) || x.k - y.k).map(x => x.r).slice(0, 8) : [];
-          let idRow = [];
-          if (byId && byId.found && byId.airport){ const a = byId.airport; idRow = [oaRow({ icao: a.icao || a.local || a.gps || a.ident, name: a.name, muni: a.muni, country: a.country })]; }
-          const nameRows = byName ? (byName.rows || []).filter(oaKeep).map(oaRow) : [];
-          // the ident typed exactly first; a 3-letter AFAC designator (SQA) before an airport that only shares it as another code
-          const exact = [...idRow, ...afCode].sort((x, y) => (x.code === Q || x.code === 'X' + Q ? 0 : 1) - (y.code === Q || y.code === 'X' + Q ? 0 : 1));
-          const all = [...exact, ...nameRows.filter(r => r.na), ...afName, ...nameRows.filter(r => !r.na)];
-          const seen = new Set(); rows = all.filter(r => r.code && !seen.has(r.code) && seen.add(r.code)).slice(0, 14);
-          on = rows.length ? 0 : -1;
-          draw(inp, rows.length ? '' : 'No airport found');
-        }, 250);
-      },
-      key(e){
-        if (!box || !rows.length) return false;
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); on = (on + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; box.querySelectorAll('[data-i]').forEach((d, k) => d.classList.toggle('on', k === on)); return true; }
-        if (e.key === 'Enter' && on >= 0){ e.preventDefault(); pick(on); return true; }
-        if (e.key === 'Escape'){ close(); return true; }
-        return false;
-      },
-    };
-  })();
-  window.addEventListener('scroll', () => aptSug.follow(), { passive: true });   // keep the list under its field (iPhone keyboard scrolls)
-
-  // kind: dur | num | time | apt | note
+  // kind: dur | num | time | note (airports: aptBand, with the shared airport field)
   function mkInput(kind, get, set, label){
     const i = document.createElement('input');
     i.className = 'fld';
@@ -1415,13 +1332,6 @@ function stateFromArr(arr){
     if (kind === 'dur'){ i.type = 'text'; i.inputMode = 'numeric'; i.placeholder = '0:00'; }
     else if (kind === 'num'){ i.type = 'text'; i.inputMode = 'decimal'; i.placeholder = '0.0'; }
     else if (kind === 'time'){ i.type = 'time'; i.classList.add('anchor'); }
-    else if (kind === 'apt'){ i.type = 'text'; i.placeholder = label; i.maxLength = 40; i.autocapitalize = 'characters'; i.classList.add('apt-id');
-      // V7.9: like Fly the Route's airport fields: a combobox, and nothing a password manager reads as a login or contact
-      // field (NordPass offered Contact Info when the placeholder said "ident or name"); ignore hints for 1Password,
-      // LastPass, Bitwarden and Dashlane
-      i.setAttribute('role', 'combobox'); i.setAttribute('aria-autocomplete', 'list');
-      ['data-1p-ignore', 'data-bwignore'].forEach(a => i.setAttribute(a, '')); i.setAttribute('data-lpignore', 'true'); i.setAttribute('data-form-type', 'other');
-      i.title = 'Airport: KSBA, L52, 0CA3, MMLT, an AFAC airstrip (XSQA or SQA), or the airport or city in words; pick it from the list'; }
     else { i.type = 'text'; i.placeholder = 'note (optional)'; i.maxLength = 60; i.classList.add('note'); }
     i.value = get() || '';
     const check = () => {
@@ -1432,34 +1342,8 @@ function stateFromArr(arr){
       i.classList.toggle('bad', !ok);
     };
     i.addEventListener('input', () => {
-      if (kind === 'apt'){
-        // V7.9 (13-Dec-2026, Wayne: act like Fly the Route): what's typed stays as typed (no forced capitals) and the list
-        // shows idents and names together; the band's airport changes on a pick, on Enter, or when leaving the field
-        i.dataset.typed = '1';
-        aptSug.search(i, code => { i.dataset.typed = ''; i.value = code; set(code); check(); recompute(); i.blur(); });
-        return;
-      }
       set(i.value); check(); recompute();
     });
-    if (kind === 'apt'){
-      let was = '';   // the band's airport when the field was entered
-      // typed but not picked: an ident (3-8 letters/digits) is kept, in capitals; empty clears; words go back to the airport it had
-      const commit = () => {
-        if (!i.dataset.typed) return;
-        i.dataset.typed = '';
-        const v = i.value.trim();
-        // an ident: 3-4 letters/digits, or up to 8 with a digit or dash (MX-0007); 5+ plain letters (LORETO) are words
-        const code = !v ? '' : (/^[A-Za-z0-9]{3,4}$/.test(v) || (/^[A-Za-z0-9-]{5,8}$/.test(v) && /[0-9-]/.test(v))) ? v.toUpperCase() : was;
-        i.value = code; set(code); check(); recompute();
-        if (/^X[A-Z0-9]{3}$/.test(code)) loadAfac();
-      };
-      i.addEventListener('focus', () => { was = get() || ''; setTimeout(() => { try { i.select(); } catch (e) {} }, 0); });   // typing replaces the ident
-      i.addEventListener('keydown', e => {
-        if (aptSug.key(e)) return;
-        if (e.key === 'Enter'){ e.preventDefault(); aptSug.close(); commit(); i.blur(); }
-      });
-      i.addEventListener('blur', () => setTimeout(() => { aptSug.close(); commit(); }, 180));
-    }
     if (kind === 'dur') i.addEventListener('blur', () => {
       const m = parseDur(i.value);
       if (i.value.trim() !== '' && m != null){ i.value = fmtDur(m); set(i.value); }
@@ -1552,7 +1436,13 @@ function stateFromArr(arr){
   // airport band: ICAO + caption on the left, weather links on the right
   function aptBand(k, caption){
     const box = el('div', 'band');
-    const inp = mkInput('apt', () => state.apts[k], v => { state.apts[k] = v; }, caption + ' airport');
+    const inp = document.createElement('input'); inp.className = 'fld apt-id'; inp.value = state.apts[k] || '';
+    if (window.GGPAirport) GGPAirport.attach(inp, { label: caption + ' airport', get: () => state.apts[k],
+      set: code => { state.apts[k] = code; recompute(); afacIfNeeded(); } });
+    else {   // the shared field didn't load (offline?): a plain ident field, as before V7.9
+      inp.placeholder = caption + ' airport'; inp.setAttribute('aria-label', caption + ' airport'); inp.autocomplete = 'off'; inp.spellcheck = false;
+      inp.addEventListener('change', () => { state.apts[k] = inp.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 8); inp.value = state.apts[k]; recompute(); });
+    }
     const cap = el('span', 'cap'); cap.textContent = caption;
     const links = el('div', 'links');
     const hist = el('a'); hist.textContent = 'Wx History'; hist.target = '_blank'; hist.rel = 'noopener';
