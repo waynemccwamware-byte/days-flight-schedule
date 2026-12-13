@@ -1448,7 +1448,8 @@ function stateFromArr(arr){
         if (!i.dataset.typed) return;
         i.dataset.typed = '';
         const v = i.value.trim();
-        const code = !v ? '' : /^[A-Za-z0-9-]{3,8}$/.test(v) ? v.toUpperCase() : was;
+        // an ident: 3-4 letters/digits, or up to 8 with a digit or dash (MX-0007); 5+ plain letters (LORETO) are words
+        const code = !v ? '' : (/^[A-Za-z0-9]{3,4}$/.test(v) || (/^[A-Za-z0-9-]{5,8}$/.test(v) && /[0-9-]/.test(v))) ? v.toUpperCase() : was;
         i.value = code; set(code); check(); recompute();
         if (/^X[A-Z0-9]{3}$/.test(code)) loadAfac();
       };
