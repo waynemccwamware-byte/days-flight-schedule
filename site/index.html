@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Day's Flight Schedule V7.9 (12-Dec-2026, via Netlify preview; App Conventions §3j, Wayne): an airport band also takes an airport name or city: type a space or a 5th letter and a list of matches comes up (OurAirports via netlify/functions/ourairports.js, North America first); pick one to fill in its ident. Idents as before (up to 4 letters/digits; ICAO, FAA, private fields). A name typed but not picked goes back to the band's airport. -->
 <!-- Day's Flight Schedule V7.8 (08-Dec-2026): on iPhone/iPad the Claude buttons go to claude.ai in the same page (no blank sheet); V7.7's sheet-close removed (iOS doesn't allow it). V7.6 (08-Dec-2026): a link carrying another browser's box goes to the mailbox before the same-browser hand-off (a stale Safari tab took the day). V7.5 (08-Dec-2026): mailbox: the Claude buttons make a one-time box id that Claude adds to its link (&box=); a link opened in another browser (iPhone: Safari, not the Control Panel window) leaves the day in that box on the sync server and the asking window fills it in. V7.4 (07-Dec-2026): no longer installable (Wayne: only the Control Panel is); manifest, install link and overlay removed, old service worker unregisters itself. V7.3 (07-Dec-2026): Install moved from the footer to a small link at the right of the title row, so the footer matches the other apps. V7.2 (07-Dec-2026): sign-in wait made iPhone-proof (request kept across a reload, retries after a failed check, checks at once on return), as Tracking v0.54. V7.1 (07-Dec-2026): sync by email address instead of a sync code (Tracking Piston GA Accidents' sign-in: emailed link + 6-digit code, 30 min; the asking page signs itself in). A device with an old code keeps syncing until it signs in; its list then moves to the account. Old codes stop on 01-Feb-2027. -->
 <!-- Day's Flight Schedule V7.0 (07-Dec-2026): the two Claude buttons become "Create/update trip in ForeFlight & PlaneWX" (from the airports, date, start-here time and turnarounds on screen) and "Pull trip from ForeFlight; send to PlaneWX"; fill-in links take keep=1 (keep this screen's notes and times) and plan=<anchor>. V6.5 (10-Nov-2026): sync server reads strongly consistent (sync.mjs); turning sync on/off or joining waits for a running sync. V6.4 (10-Nov-2026): second ForeFlight button brings in the day's saved Flights; fuel = trip burn + taxi. V6.2 (19-Oct-2026): box-1 buttons moved to the title row. V6 (15-Oct-2026): flight date + per-airport local times (airport-tz.json); based on V5 -->
 <html lang="en">
@@ -201,6 +202,16 @@
     width:80px; text-align:left; padding:3px 4px; font:600 19px 'IBM Plex Mono', monospace; letter-spacing:0.06em;
     color:var(--text-primary);
   }
+  .grid .band .fld.apt-id.naming{ width:200px; font:500 15px 'IBM Plex Sans', sans-serif; letter-spacing:0; }
+  /* V7.9 (App Conventions §3j): airport name search list under an airport band */
+  .aptsug{ position:fixed; z-index:60; min-width:260px; max-width:92vw; max-height:280px; overflow:auto; background:var(--bg-panel, #1b222c);
+    border:1px solid var(--amber); border-radius:6px; box-shadow:0 6px 18px rgba(0,0,0,.45); }
+  .aptsug div{ padding:7px 10px; cursor:pointer; font:400 13.5px 'IBM Plex Sans', sans-serif; color:var(--text-primary); border-bottom:1px solid var(--bezel); }
+  .aptsug div:last-child{ border-bottom:0; }
+  .aptsug div:hover, .aptsug div.on{ background:rgba(245,166,35,.15); }
+  .aptsug b{ font:600 13.5px 'IBM Plex Mono', monospace; color:var(--amber); margin-right:8px; }
+  .aptsug small{ color:var(--text-muted); }
+  .aptsug .none{ cursor:default; color:var(--text-muted); }
   .band .cap{ font-size:12.5px; color:var(--text-muted); }
   .band .links{ margin-left:auto; display:flex; gap:14px; font-size:13px; white-space:nowrap; }
 
@@ -626,7 +637,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Day's Flight Schedule</h1>
-    <span class="ver mono">v7.8</span>
+    <span class="ver mono">v7.9</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Plan a flying day of up to five legs. Pick the time you want to plan around (wheels up, an arrival, or leaving home) and enter it, then each leg's airports, ETE and fuel. The schedule works out every clock time, from leaving home to arriving final destination.</p>
 
@@ -1297,6 +1308,49 @@ function stateFromArr(arr){
     return e;
   }
 
+  // V7.9 (App Conventions §3j, Wayne): airport name search for the airport bands, from OurAirports
+  // (netlify/functions/ourairports.js ?q=, every airport); North American airports first. One list on the page at a time.
+  const aptSug = (() => {
+    let box = null, rows = [], on = -1, seq = 0, pickFn = null, timer = 0;
+    const esc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const close = () => { seq++; clearTimeout(timer); if (box){ box.remove(); box = null; } rows = []; on = -1; };
+    const place = inp => { const r = inp.getBoundingClientRect(); box.style.left = Math.max(4, r.left) + 'px'; box.style.top = (r.bottom + 3) + 'px'; };
+    const draw = (inp, msg) => {
+      if (!box){ box = document.createElement('div'); box.className = 'aptsug'; box.setAttribute('role', 'listbox'); document.body.appendChild(box);
+        box.addEventListener('mousedown', e => { const d = e.target.closest('[data-i]'); if (d){ e.preventDefault(); pick(+d.dataset.i); } }); }
+      box.innerHTML = msg ? `<div class="none">${esc(msg)}</div>` : rows.map((a, k) => `<div role="option" data-i="${k}" class="${k === on ? 'on' : ''}"><b>${esc(a.icao)}</b>${esc(a.name)} <small>${esc([a.muni, a.country].filter(Boolean).join(', '))}</small></div>`).join('');
+      place(inp);
+    };
+    let lastInp = null;
+    const pick = k => { const a = rows[k], f = pickFn; close(); if (a && f) f(a.icao); };
+    const NA = { US: 0, CA: 0, MX: 0 };
+    return {
+      close,
+      follow(){ if (box && lastInp) place(lastInp); },
+      search(inp, onPick){
+        pickFn = onPick; lastInp = inp; clearTimeout(timer);
+        const q = inp.value.trim(), my = ++seq;
+        if (q.length < 3){ if (box){ box.remove(); box = null; } return; }
+        timer = setTimeout(() => {
+          draw(inp, 'Searching…');
+          fetch('/.netlify/functions/ourairports?q=' + encodeURIComponent(q)).then(r => r.json()).then(d => {
+            if (my !== seq) return;   // a newer keystroke owns the list
+            rows = (d.rows || []).map((a, k) => ({ a, k })).sort((x, y) => ((x.a.country in NA) ? 0 : 1) - ((y.a.country in NA) ? 0 : 1) || x.k - y.k).map(x => x.a);
+            on = rows.length ? 0 : -1;
+            draw(inp, rows.length ? '' : 'No airport found');
+          }).catch(() => { if (my === seq) draw(inp, 'Couldn\'t search airport names just now'); });
+        }, 250);
+      },
+      key(e){
+        if (!box || !rows.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); on = (on + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; box.querySelectorAll('[data-i]').forEach((d, k) => d.classList.toggle('on', k === on)); }
+        else if (e.key === 'Enter'){ e.preventDefault(); pick(Math.max(0, on)); }
+        else if (e.key === 'Escape') close();
+      },
+    };
+  })();
+  window.addEventListener('scroll', () => aptSug.follow(), { passive: true });   // keep the list under its field (iPhone keyboard scrolls)
+
   // kind: dur | num | time | apt | note
   function mkInput(kind, get, set, label){
     const i = document.createElement('input');
@@ -1306,7 +1360,8 @@ function stateFromArr(arr){
     if (kind === 'dur'){ i.type = 'text'; i.inputMode = 'numeric'; i.placeholder = '0:00'; }
     else if (kind === 'num'){ i.type = 'text'; i.inputMode = 'decimal'; i.placeholder = '0.0'; }
     else if (kind === 'time'){ i.type = 'time'; i.classList.add('anchor'); }
-    else if (kind === 'apt'){ i.type = 'text'; i.placeholder = 'ICAO'; i.maxLength = 4; i.autocapitalize = 'characters'; i.classList.add('apt-id'); }
+    else if (kind === 'apt'){ i.type = 'text'; i.placeholder = 'ICAO'; i.maxLength = 40; i.autocapitalize = 'characters'; i.classList.add('apt-id');
+      i.title = 'ICAO or FAA ident (KSBA, L52, 0CA3), or type an airport name or city and pick it from the list'; }
     else { i.type = 'text'; i.placeholder = 'note (optional)'; i.maxLength = 60; i.classList.add('note'); }
     i.value = get() || '';
     const check = () => {
@@ -1317,9 +1372,20 @@ function stateFromArr(arr){
       i.classList.toggle('bad', !ok);
     };
     i.addEventListener('input', () => {
-      if (kind === 'apt') i.value = i.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+      if (kind === 'apt'){
+        // V7.9: up to 4 letters/digits is an ident, as before; a space or a 5th letter means a name ("oceano", "santa barbara")
+        if (/^[A-Za-z0-9]{0,4}$/.test(i.value)){ i.value = i.value.toUpperCase(); i.classList.remove('naming'); aptSug.close(); }
+        else { i.classList.add('naming'); aptSug.search(i, code => { i.value = code; i.classList.remove('naming'); set(code); check(); recompute(); }); return; }
+      }
       set(i.value); check(); recompute();
     });
+    if (kind === 'apt'){
+      i.addEventListener('keydown', e => aptSug.key(e));
+      i.addEventListener('blur', () => setTimeout(() => {   // a name typed but not picked: back to the airport the schedule has
+        if (i.classList.contains('naming')){ i.value = get() || ''; i.classList.remove('naming'); }
+        aptSug.close();
+      }, 180));
+    }
     if (kind === 'dur') i.addEventListener('blur', () => {
       const m = parseDur(i.value);
       if (i.value.trim() !== '' && m != null){ i.value = fmtDur(m); set(i.value); }
