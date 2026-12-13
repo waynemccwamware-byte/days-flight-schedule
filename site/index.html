@@ -1375,7 +1375,7 @@ function stateFromArr(arr){
       if (kind === 'apt'){
         // V7.9: up to 4 letters/digits is an ident, as before; a space or a 5th letter means a name ("oceano", "santa barbara")
         if (/^[A-Za-z0-9]{0,4}$/.test(i.value)){ i.value = i.value.toUpperCase(); i.classList.remove('naming'); aptSug.close(); }
-        else { i.classList.add('naming'); aptSug.search(i, code => { i.value = code; i.classList.remove('naming'); set(code); check(); recompute(); }); return; }
+        else { i.classList.add('naming'); aptSug.search(i, code => { i.value = code; i.classList.remove('naming'); set(code); check(); recompute(); i.blur(); }); return; }
       }
       set(i.value); check(); recompute();
     });
