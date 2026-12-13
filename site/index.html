@@ -1380,9 +1380,11 @@ function stateFromArr(arr){
       set(i.value); check(); recompute();
     });
     if (kind === 'apt'){
+      let was = '';   // the band's airport when the field was entered (its first letters of a name pass for an ident)
+      i.addEventListener('focus', () => { was = get() || ''; });
       i.addEventListener('keydown', e => aptSug.key(e));
-      i.addEventListener('blur', () => setTimeout(() => {   // a name typed but not picked: back to the airport the schedule has
-        if (i.classList.contains('naming')){ i.value = get() || ''; i.classList.remove('naming'); }
+      i.addEventListener('blur', () => setTimeout(() => {   // a name typed but not picked: back to the airport it had
+        if (i.classList.contains('naming')){ i.value = was; i.classList.remove('naming'); set(was); check(); recompute(); }
         aptSug.close();
       }, 180));
     }
