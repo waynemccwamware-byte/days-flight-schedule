@@ -202,7 +202,6 @@
     width:190px; max-width:100%; text-align:left; padding:3px 4px; font:600 19px 'IBM Plex Mono', monospace; letter-spacing:0.06em;
     color:var(--text-primary);
   }
-  .grid .band .fld.apt-id.naming{ font:500 15px 'IBM Plex Sans', sans-serif; letter-spacing:0; }
   .grid .band .fld.apt-id::placeholder{ font:400 14px 'IBM Plex Sans', sans-serif; letter-spacing:0; }
   /* V7.9 (App Conventions §3j): airport name search list under an airport band */
   .aptsug{ position:fixed; z-index:60; min-width:260px; max-width:92vw; max-height:280px; overflow:auto; background:var(--bg-panel, #1b222c);
@@ -1345,6 +1344,8 @@ function stateFromArr(arr){
   }
   const afacIfNeeded = () => { if (state.apts.some(v => /^X[A-Z0-9]{3}$/.test(v || '') && !(TZ && TZ[v]))) loadAfac(); };
 
+  // One list, as in Fly the Route: whatever is typed is looked up both as an ident (OurAirports ?id=, AFAC designator) and as
+  // a name or city (OurAirports ?q=, AFAC names); idents first. The schedule changes only on a pick, Enter or leaving the field.
   const aptSug = (() => {
     let box = null, rows = [], on = -1, seq = 0, pickFn = null, timer = 0, lastInp = null;
     const esc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1362,41 +1363,44 @@ function stateFromArr(arr){
     const oaKeep = a => a && a.country !== 'MX' || /^MM[A-Z]{2}$/.test((a && a.icao) || '');   // Mexican non-ICAO fields: AFAC's
     return {
       close,
+      has: () => !!(box && rows.length && on >= 0),
       follow(){ if (box && lastInp) place(lastInp); },
-      // mode 'name': a name or city; mode 'code': an ident, listed so you see what it is (and its AFAC namesake, if any)
-      search(inp, onPick, mode){
+      search(inp, onPick){
         pickFn = onPick; lastInp = inp; clearTimeout(timer);
         const q = inp.value.trim(), my = ++seq;
-        if (q.length < 3){ if (box){ box.remove(); box = null; } return; }
+        if (q.length < 3){ if (box){ box.remove(); box = null; } rows = []; on = -1; return; }
         timer = setTimeout(async () => {
-          if (mode === 'name') draw(inp, 'Searching…');
           const Q = fold(q), words = Q.split(/\s+/).filter(Boolean);
-          const [oa, af] = await Promise.all([
-            fetch('/.netlify/functions/ourairports?' + (mode === 'name' ? 'q=' : 'id=') + encodeURIComponent(mode === 'name' ? q : Q)).then(r => r.json()).catch(() => null),
+          const codeLike = /^[A-Z0-9-]{3,8}$/.test(Q), nameLike = (Q.match(/[A-Z]/g) || []).length >= 3;
+          if (!box) draw(inp, 'Searching…');
+          const [byId, byName, af] = await Promise.all([
+            codeLike ? fetch('/.netlify/functions/ourairports?id=' + encodeURIComponent(Q)).then(r => r.json()).catch(() => null) : null,
+            nameLike ? fetch('/.netlify/functions/ourairports?q=' + encodeURIComponent(q)).then(r => r.json()).catch(() => null) : null,
             loadAfac(),
           ]);
           if (my !== seq) return;   // a newer keystroke owns the list
-          let oaRows = [];
-          if (oa && mode === 'name') oaRows = (oa.rows || []).filter(oaKeep).map(oaRow);
-          if (oa && mode === 'code' && oa.found && oa.airport){ const a = oa.airport; const r = { icao: a.icao || a.local || a.gps || a.ident, name: a.name, muni: a.muni, country: a.country }; oaRows = [oaRow(r)]; }   // an ident typed exactly: kept even for a Mexican non-ICAO field
           const des = Q.replace(/^X(?=[A-Z0-9]{3}$)/, '');
-          const starts = r => fold(r.name).startsWith(Q) ? 0 : 1;   // names that start with what's typed first
-          const afRows = (af || []).filter(r => mode === 'name' ? words.every(w => r.t.includes(w)) : r.des === des)
-            .map((r, k) => ({ r, k })).sort((x, y) => starts(x.r) - starts(y.r) || x.k - y.k).map(x => x.r).slice(0, 8);
-          rows = mode === 'name'
-            ? [...oaRows.filter(r => r.na), ...afRows, ...oaRows.filter(r => !r.na)].slice(0, 14)
-            : [...oaRows, ...afRows];
-          // a typed ident: no list when the only match is the ident itself
-          if (mode === 'code' && (!rows.length || (rows.length === 1 && rows[0].code === Q))){ if (box){ box.remove(); box = null; } rows = []; return; }
-          on = mode === 'name' && rows.length ? 0 : -1;
+          const starts = r => fold(r.name).startsWith(Q) ? 0 : 1;
+          const afCode = codeLike ? (af || []).filter(r => r.des === des) : [];
+          const afName = nameLike ? (af || []).filter(r => words.every(w => r.t.includes(w)))
+            .map((r, k) => ({ r, k })).sort((x, y) => starts(x.r) - starts(y.r) || x.k - y.k).map(x => x.r).slice(0, 8) : [];
+          let idRow = [];
+          if (byId && byId.found && byId.airport){ const a = byId.airport; idRow = [oaRow({ icao: a.icao || a.local || a.gps || a.ident, name: a.name, muni: a.muni, country: a.country })]; }
+          const nameRows = byName ? (byName.rows || []).filter(oaKeep).map(oaRow) : [];
+          // the ident typed exactly first; a 3-letter AFAC designator (SQA) before an airport that only shares it as another code
+          const exact = [...idRow, ...afCode].sort((x, y) => (x.code === Q || x.code === 'X' + Q ? 0 : 1) - (y.code === Q || y.code === 'X' + Q ? 0 : 1));
+          const all = [...exact, ...nameRows.filter(r => r.na), ...afName, ...nameRows.filter(r => !r.na)];
+          const seen = new Set(); rows = all.filter(r => r.code && !seen.has(r.code) && seen.add(r.code)).slice(0, 14);
+          on = rows.length ? 0 : -1;
           draw(inp, rows.length ? '' : 'No airport found');
         }, 250);
       },
       key(e){
-        if (!box || !rows.length) return;
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); on = (on + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; box.querySelectorAll('[data-i]').forEach((d, k) => d.classList.toggle('on', k === on)); }
-        else if (e.key === 'Enter' && on >= 0){ e.preventDefault(); pick(on); }
-        else if (e.key === 'Escape') close();
+        if (!box || !rows.length) return false;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); on = (on + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; box.querySelectorAll('[data-i]').forEach((d, k) => d.classList.toggle('on', k === on)); return true; }
+        if (e.key === 'Enter' && on >= 0){ e.preventDefault(); pick(on); return true; }
+        if (e.key === 'Escape'){ close(); return true; }
+        return false;
       },
     };
   })();
@@ -1411,8 +1415,13 @@ function stateFromArr(arr){
     if (kind === 'dur'){ i.type = 'text'; i.inputMode = 'numeric'; i.placeholder = '0:00'; }
     else if (kind === 'num'){ i.type = 'text'; i.inputMode = 'decimal'; i.placeholder = '0.0'; }
     else if (kind === 'time'){ i.type = 'time'; i.classList.add('anchor'); }
-    else if (kind === 'apt'){ i.type = 'text'; i.placeholder = 'ident or name'; i.maxLength = 40; i.autocapitalize = 'characters'; i.classList.add('apt-id');
-      i.title = 'Airport ident (KSBA, L52, 0CA3, MMLT, AFAC XSQA or SQA), or type an airport name or city and pick it from the list'; }
+    else if (kind === 'apt'){ i.type = 'text'; i.placeholder = label; i.maxLength = 40; i.autocapitalize = 'characters'; i.classList.add('apt-id');
+      // V7.9: like Fly the Route's airport fields: a combobox, and nothing a password manager reads as a login or contact
+      // field (NordPass offered Contact Info when the placeholder said "ident or name"); ignore hints for 1Password,
+      // LastPass, Bitwarden and Dashlane
+      i.setAttribute('role', 'combobox'); i.setAttribute('aria-autocomplete', 'list');
+      ['data-1p-ignore', 'data-bwignore'].forEach(a => i.setAttribute(a, '')); i.setAttribute('data-lpignore', 'true'); i.setAttribute('data-form-type', 'other');
+      i.title = 'Airport: KSBA, L52, 0CA3, MMLT, an AFAC airstrip (XSQA or SQA), or the airport or city in words; pick it from the list'; }
     else { i.type = 'text'; i.placeholder = 'note (optional)'; i.maxLength = 60; i.classList.add('note'); }
     i.value = get() || '';
     const check = () => {
@@ -1424,25 +1433,31 @@ function stateFromArr(arr){
     };
     i.addEventListener('input', () => {
       if (kind === 'apt'){
-        // V7.9: an ident is up to 4 letters/digits, or up to 8 with a digit or dash (MX-0007); anything else is a name
-        // or city ("oceano", "santa barbara"). Either way a list shows what matches; picking one fills in its ident.
-        const v = i.value, done = code => { i.value = code; i.classList.remove('naming'); set(code); check(); recompute(); i.blur(); };
-        if (/^[A-Za-z0-9]{0,4}$/.test(v) || (/^[A-Za-z0-9-]{5,8}$/.test(v) && /[0-9-]/.test(v))){
-          i.value = v.toUpperCase(); i.classList.remove('naming'); aptSug.search(i, done, 'code');
-          if (/^X[A-Z0-9]{3}$/.test(i.value)) loadAfac();
-        }
-        else { i.classList.add('naming'); aptSug.search(i, done, 'name'); return; }
+        // V7.9 (13-Dec-2026, Wayne: act like Fly the Route): what's typed stays as typed (no forced capitals) and the list
+        // shows idents and names together; the band's airport changes on a pick, on Enter, or when leaving the field
+        i.dataset.typed = '1';
+        aptSug.search(i, code => { i.dataset.typed = ''; i.value = code; set(code); check(); recompute(); i.blur(); });
+        return;
       }
       set(i.value); check(); recompute();
     });
     if (kind === 'apt'){
-      let was = '';   // the band's airport when the field was entered (its first letters of a name pass for an ident)
+      let was = '';   // the band's airport when the field was entered
+      // typed but not picked: an ident (3-8 letters/digits) is kept, in capitals; empty clears; words go back to the airport it had
+      const commit = () => {
+        if (!i.dataset.typed) return;
+        i.dataset.typed = '';
+        const v = i.value.trim();
+        const code = !v ? '' : /^[A-Za-z0-9-]{3,8}$/.test(v) ? v.toUpperCase() : was;
+        i.value = code; set(code); check(); recompute();
+        if (/^X[A-Z0-9]{3}$/.test(code)) loadAfac();
+      };
       i.addEventListener('focus', () => { was = get() || ''; setTimeout(() => { try { i.select(); } catch (e) {} }, 0); });   // typing replaces the ident
-      i.addEventListener('keydown', e => aptSug.key(e));
-      i.addEventListener('blur', () => setTimeout(() => {   // a name typed but not picked: back to the airport it had
-        if (i.classList.contains('naming')){ i.value = was; i.classList.remove('naming'); set(was); check(); recompute(); }
-        aptSug.close();
-      }, 180));
+      i.addEventListener('keydown', e => {
+        if (aptSug.key(e)) return;
+        if (e.key === 'Enter'){ e.preventDefault(); aptSug.close(); commit(); i.blur(); }
+      });
+      i.addEventListener('blur', () => setTimeout(() => { aptSug.close(); commit(); }, 180));
     }
     if (kind === 'dur') i.addEventListener('blur', () => {
       const m = parseDur(i.value);
