@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Day's Flight Schedule V7.12 (14-Dec-2026, Wayne, via Netlify preview): "Preview in 3D" link on each airport band ("3D" on phones) opens a pop-up with Fly the Approach in embed mode (?icao=&view=3d&embed=1): runways, pattern, visual approaches, 3-D first, Back to 2-D, Fly the approach; Open in Fly the Approach link; full screen on phones; loaded on tap, emptied on close. Cloned from Planning Emergency Airstrips' Preview pop-up (v0.26/v0.33). AFAC airstrips (XSBY) go to Mexican Airstrips' embed (?des=SBY&view=3d&embed=1) instead, as they aren't in OurAirports. No new outside services (Fly the Approach is his own app). -->
 <!-- Day's Flight Schedule V7.11 (14-Dec-2026, Wayne): an Arrive time within 60 min of sunset at that airport, or after it, gets a note beside it ("32 min before sunset 4:58 PM", red when after); tap for the sunset time; also on the PDF. Positions from the shared airport lookup; NOAA sunset equations. -->
 <!-- Day's Flight Schedule V7.10 (14-Dec-2026, Wayne): on phones the airport field no longer cuts off the ident (KSB/ for KSBA); its width follows the ident, 4 to 8 characters, plus the × button's room. -->
 <!-- Day's Flight Schedule V7.9 (12/13-Dec-2026, via Netlify preview; App Conventions §3j, Wayne): the airport bands use the GeezerGeek Pilot shared airport field (ggp-airport.js from the Control Panel): an ident (ICAO, FAA, private, OurAirports MX-0007, AFAC SQA/XSQA) or a name or city, one list as in Fly the Route; placeholder = the band's label (Origin airport, Stop 1 airport, Destination airport); standard width; text as typed; the band changes on a pick, Enter or leaving the field; nothing password managers read as login/contact. AFAC airstrips (XSQA) take the time zone of the nearest Mexican airport (mx-tz-points.json). Idents up to 8 characters. -->
@@ -213,6 +214,22 @@
   .grid .band .fld.apt-id::placeholder{ font:400 14px 'IBM Plex Sans', sans-serif; letter-spacing:0; }
   .band .cap{ font-size:12.5px; color:var(--text-muted); }
   .band .links{ margin-left:auto; display:flex; gap:14px; font-size:13px; white-space:nowrap; }
+  /* V7.12: Preview in 3D link + pop-up (Planning Emergency Airstrips v0.26 pop-up) */
+  .band .links .pv3d{ color:var(--amber); }
+  .pv-ovl{ position:fixed; inset:0; background:rgba(5,8,12,.78); display:flex; align-items:center; justify-content:center; z-index:4000; padding:14px; }
+  .pv-ovl[hidden]{ display:none; }
+  .pv-dlg{ width:100%; max-width:1100px; height:min(92vh, 860px); display:flex; flex-direction:column; background:var(--bg-panel); border:1px solid var(--bezel-hi); border-radius:12px; overflow:hidden; box-shadow:0 20px 60px rgba(0,0,0,.6); }
+  .pv-head{ display:flex; align-items:center; gap:10px; padding:8px 10px 8px 14px; border-bottom:1px solid var(--bezel); }
+  .pv-head h2{ margin:0; font-size:15px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pv-head a{ color:var(--teal); font-size:12.5px; white-space:nowrap; }
+  .pv-head .btn{ padding:5px 12px; }
+  .pv-frame{ flex:1; width:100%; border:0; background:var(--bg-deep); }
+  @media (max-width:600px){
+    .pv-ovl{ padding:0; }
+    .pv-dlg{ height:100%; max-height:none; border-radius:0; border:0; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
+    .pv-head .pv-full-lbl{ display:none; }
+  }
+  @media print{ .pv-ovl, .band .links .pv3d{ display:none !important; } }
 
   .fld{
     background:var(--bg-deep); color:var(--text-primary);
@@ -363,6 +380,7 @@
     .grid .fld.note{ font-size:16px; }   /* stays 16px: smaller makes iPhone zoom on focus */
     .fuelcell{ gap:5px; }
     .fuelcell .flbl .long{ display:none; }
+    .band .links .pv3d .long{ display:none; }   /* V7.12: phones say just "3D" */
     .fuelcell .fld{ width:62px; }
     .band{ margin-left:-6px; margin-right:-6px; padding:4px 6px; }
     /* V7.10: was 72px, which the × clear button's 30px right padding (ggp-airport.js v1.1) left room for only ~3 letters;
@@ -673,7 +691,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Day's Flight Schedule</h1>
-    <span class="ver mono">v7.11</span>
+    <span class="ver mono">v7.12</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Plan a flying day of up to five legs. Pick the time you want to plan around (wheels up, an arrival, or leaving home) and enter it, then each leg's airports, ETE and fuel. The schedule works out every clock time, from leaving home to arriving final destination.</p>
 
@@ -890,6 +908,8 @@ function fmtClock(min){
 
 const wxHistUrl = id => 'https://aviationweather.gov/data/metar/?id=' + id + '&hours=72';
 const wxFcstUrl = id => 'https://www.wunderground.com/forecast/' + id + '?cm_ven=localwx_10day';
+const FTA = 'https://fly-the-approach-at-any-airport.netlify.app/';   // V7.12: Preview in 3D
+const MXA = 'https://airfield-kml-builder.netlify.app/';   // V7.12: Preview in 3D for AFAC airstrips (XSBY)
 const skyvUrl = (a, b) => 'https://skyvector.com/?chart=301&zoom=9&fpl=' + a + '%20' + b;
 const validId = id => typeof id === 'string' && id.length >= 3;
 
@@ -1089,7 +1109,7 @@ function needPos(s, then){   // look up positions not yet known; recompute when 
     const id = s.apts[k];
     if (!id || id in POS) continue;
     POS[id] = null;
-    GGPAirport.lookup(id).then(r => { if (r && r.lat != null && r.lon != null){ POS[id] = { lat: +r.lat, lon: +r.lon }; then(); } else delete POS[id]; }).catch(() => { delete POS[id]; });   // a miss is tried again on the next change
+    GGPAirport.lookup(id).then(r => { if (r && r.lat != null && r.lon != null){ POS[id] = { lat: +r.lat, lon: +r.lon, name: r.name || '' }; then(); } else delete POS[id]; }).catch(() => { delete POS[id]; });   // a miss is tried again on the next change
   }
 }
 // "(10:06 AM KSBA)": airport 1's clock beside a local time, only where that airport's clock differs
@@ -1542,10 +1562,13 @@ function stateFromArr(arr){
     const links = el('div', 'links');
     const hist = el('a'); hist.textContent = 'Wx History'; hist.target = '_blank'; hist.rel = 'noopener';
     const fc = el('a'); fc.textContent = 'Wx Forecast'; fc.target = '_blank'; fc.rel = 'noopener';
-    links.append(hist, fc);
+    const pv = el('a', 'pv3d', '<span class="long">Preview in </span>3D'); pv.target = '_blank'; pv.rel = 'noopener';   // V7.12
+    pv.title = 'Runways, traffic pattern and visual approaches in 3-D, and Fly the approach (from Fly the Approach)';
+    pv.addEventListener('click', e => { if (!pv.href) return; e.preventDefault(); pvOpen(state.apts[k]); });
+    links.append(hist, fc, pv);
     const tz = el('span', 'tz');
     box.append(inp, cap, tz, links);
-    ui.apts[k] = { hist: hist, fc: fc, tz: tz };
+    ui.apts[k] = { hist: hist, fc: fc, pv: pv, tz: tz };
     return box;
   }
   function legLabel(i){
@@ -1639,6 +1662,41 @@ function stateFromArr(arr){
     }
   }
 
+  // ---- V7.12 (14-Dec-2026, Wayne): "Preview in 3D" pop-up, cloned from Planning Emergency Airstrips v0.26/v0.33 ----
+  // Fly the Approach in its embed mode (?icao=&view=3d&embed=1): runways, pattern, visual approaches, 3-D first, Back to 2-D, Fly the approach.
+  // Loaded only when tapped and emptied on close (frees the 3-D view).
+  // AFAC airstrips (X + 3-letter designator, e.g. XSBY) aren't in OurAirports, so they go to Mexican Airstrips' embed instead
+  // (?des=SBY[&name=]&view=3d&embed=1, as Planning Emergency Airstrips does); X is no ICAO region, so XSBY is never an ICAO code
+  const isAfac = id => /^X[A-Z0-9]{3}$/.test(id || '');
+  function pvUrl(id, embed){
+    const af = isAfac(id), q = new URLSearchParams(af ? { des: id.slice(1) } : { icao: id });
+    if (af && POS[id] && POS[id].name) q.set('name', POS[id].name);
+    q.set('view', '3d'); q.set('lang', 'en');
+    if (embed) q.set('embed', '1');
+    return (af ? MXA : FTA) + '?' + q.toString();
+  }
+  let pvBack = null;
+  function pvOpen(id){
+    if (!validId(id)) return;
+    pvBack = document.activeElement;
+    $('pvH').textContent = 'Preview · ' + id + (POS[id] && POS[id].name ? ' · ' + POS[id].name : '');
+    $('pvFullLbl').textContent = isAfac(id) ? 'Open in Mexican Airstrips' : 'Open in Fly the Approach';
+    $('pvFull').href = pvUrl(id, false);
+    $('pvFrame').src = pvUrl(id, true);
+    $('pvOvl').hidden = false; document.body.style.overflow = 'hidden';
+    setTimeout(() => $('pvClose').focus(), 30);
+  }
+  function pvClose(){
+    if ($('pvOvl').hidden) return;
+    $('pvOvl').hidden = true; document.body.style.overflow = '';
+    $('pvFrame').src = 'about:blank';
+    if (pvBack && pvBack.focus) pvBack.focus();
+  }
+  document.addEventListener('DOMContentLoaded', () => {   // the pop-up's markup sits at the end of <body>
+    $('pvClose').addEventListener('click', pvClose);
+    $('pvOvl').addEventListener('click', e => { if (e.target === $('pvOvl')) pvClose(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') pvClose(); });
+  });
   function setLink(a, url){
     if (url){ a.href = url; a.classList.remove('off'); a.removeAttribute('aria-disabled'); }
     else { a.removeAttribute('href'); a.classList.add('off'); a.setAttribute('aria-disabled', 'true'); }
@@ -1702,6 +1760,7 @@ function stateFromArr(arr){
       if (!a) continue;
       setLink(a.hist, validId(id) ? wxHistUrl(id) : null);
       setLink(a.fc, validId(id) ? wxFcstUrl(id) : null);
+      setLink(a.pv, validId(id) ? pvUrl(id, false) : null);
       const bz = bandZone(c, k);
       a.tz.textContent = '';
       if (bz.text){   // "UTC−7 · +1h": phones show only "+1h" (and nothing for airports on airport 1's clock)
@@ -2813,5 +2872,16 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
     window.addEventListener('scroll', () => { if (tip && !tip.hidden && Math.abs(window.scrollY - y0) > 40) hide(); }, { passive: true });   // a nudge doesn't close it
   })();
 </script>
+<!-- V7.12: Preview in 3D pop-up (as Planning Emergency Airstrips' Preview): Fly the Approach in embed mode -->
+<div class="pv-ovl" id="pvOvl" hidden role="dialog" aria-modal="true" aria-labelledby="pvH" data-ggp-noswipe>
+  <div class="pv-dlg">
+    <div class="pv-head">
+      <h2 id="pvH"></h2>
+      <a id="pvFull" href="#" target="_blank" rel="noopener"><span class="pv-full-lbl" id="pvFullLbl">Open in Fly the Approach</span> ↗</a>
+      <button class="btn" id="pvClose" type="button">Close</button>
+    </div>
+    <iframe class="pv-frame" id="pvFrame" title="Airport preview from Fly the Approach" allow="fullscreen"></iframe>
+  </div>
+</div>
 </body>
 </html>
