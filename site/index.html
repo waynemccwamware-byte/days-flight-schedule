@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Day's Flight Schedule V7.12 (14-Dec-2026, Wayne, via Netlify preview): "Preview in 3D" link on each airport band ("3D" on phones) opens a pop-up with Fly the Approach in embed mode (?icao=&view=3d&embed=1): runways, pattern, visual approaches, 3-D first, Back to 2-D, Fly the approach; Open in Fly the Approach link; full screen on phones; loaded on tap, emptied on close. Cloned from Planning Emergency Airstrips' Preview pop-up (v0.26/v0.33). No new outside services (Fly the Approach is his own app). -->
+<!-- Day's Flight Schedule V7.12 (14-Dec-2026, Wayne, via Netlify preview): "Preview in 3D" link on each airport band ("3D" on phones) opens a pop-up with Fly the Approach in embed mode (?icao=&view=3d&embed=1): runways, pattern, visual approaches, 3-D first, Back to 2-D, Fly the approach; Open in Fly the Approach link; full screen on phones; loaded on tap, emptied on close. Cloned from Planning Emergency Airstrips' Preview pop-up (v0.26/v0.33). AFAC airstrips (XSBY) go to Mexican Airstrips' embed (?des=SBY&view=3d&embed=1) instead, as they aren't in OurAirports. No new outside services (Fly the Approach is his own app). -->
 <!-- Day's Flight Schedule V7.11 (14-Dec-2026, Wayne): an Arrive time within 60 min of sunset at that airport, or after it, gets a note beside it ("32 min before sunset 4:58 PM", red when after); tap for the sunset time; also on the PDF. Positions from the shared airport lookup; NOAA sunset equations. -->
 <!-- Day's Flight Schedule V7.10 (14-Dec-2026, Wayne): on phones the airport field no longer cuts off the ident (KSB/ for KSBA); its width follows the ident, 4 to 8 characters, plus the × button's room. -->
 <!-- Day's Flight Schedule V7.9 (12/13-Dec-2026, via Netlify preview; App Conventions §3j, Wayne): the airport bands use the GeezerGeek Pilot shared airport field (ggp-airport.js from the Control Panel): an ident (ICAO, FAA, private, OurAirports MX-0007, AFAC SQA/XSQA) or a name or city, one list as in Fly the Route; placeholder = the band's label (Origin airport, Stop 1 airport, Destination airport); standard width; text as typed; the band changes on a pick, Enter or leaving the field; nothing password managers read as login/contact. AFAC airstrips (XSQA) take the time zone of the nearest Mexican airport (mx-tz-points.json). Idents up to 8 characters. -->
@@ -909,6 +909,7 @@ function fmtClock(min){
 const wxHistUrl = id => 'https://aviationweather.gov/data/metar/?id=' + id + '&hours=72';
 const wxFcstUrl = id => 'https://www.wunderground.com/forecast/' + id + '?cm_ven=localwx_10day';
 const FTA = 'https://fly-the-approach-at-any-airport.netlify.app/';   // V7.12: Preview in 3D
+const MXA = 'https://airfield-kml-builder.netlify.app/';   // V7.12: Preview in 3D for AFAC airstrips (XSBY)
 const skyvUrl = (a, b) => 'https://skyvector.com/?chart=301&zoom=9&fpl=' + a + '%20' + b;
 const validId = id => typeof id === 'string' && id.length >= 3;
 
@@ -1108,7 +1109,7 @@ function needPos(s, then){   // look up positions not yet known; recompute when 
     const id = s.apts[k];
     if (!id || id in POS) continue;
     POS[id] = null;
-    GGPAirport.lookup(id).then(r => { if (r && r.lat != null && r.lon != null){ POS[id] = { lat: +r.lat, lon: +r.lon }; then(); } else delete POS[id]; }).catch(() => { delete POS[id]; });   // a miss is tried again on the next change
+    GGPAirport.lookup(id).then(r => { if (r && r.lat != null && r.lon != null){ POS[id] = { lat: +r.lat, lon: +r.lon, name: r.name || '' }; then(); } else delete POS[id]; }).catch(() => { delete POS[id]; });   // a miss is tried again on the next change
   }
 }
 // "(10:06 AM KSBA)": airport 1's clock beside a local time, only where that airport's clock differs
@@ -1664,16 +1665,22 @@ function stateFromArr(arr){
   // ---- V7.12 (14-Dec-2026, Wayne): "Preview in 3D" pop-up, cloned from Planning Emergency Airstrips v0.26/v0.33 ----
   // Fly the Approach in its embed mode (?icao=&view=3d&embed=1): runways, pattern, visual approaches, 3-D first, Back to 2-D, Fly the approach.
   // Loaded only when tapped and emptied on close (frees the 3-D view).
+  // AFAC airstrips (X + 3-letter designator, e.g. XSBY) aren't in OurAirports, so they go to Mexican Airstrips' embed instead
+  // (?des=SBY[&name=]&view=3d&embed=1, as Planning Emergency Airstrips does); X is no ICAO region, so XSBY is never an ICAO code
+  const isAfac = id => /^X[A-Z0-9]{3}$/.test(id || '');
   function pvUrl(id, embed){
-    const q = new URLSearchParams({ icao: id, view: '3d', lang: 'en' });
+    const af = isAfac(id), q = new URLSearchParams(af ? { des: id.slice(1) } : { icao: id });
+    if (af && POS[id] && POS[id].name) q.set('name', POS[id].name);
+    q.set('view', '3d'); q.set('lang', 'en');
     if (embed) q.set('embed', '1');
-    return FTA + '?' + q.toString();
+    return (af ? MXA : FTA) + '?' + q.toString();
   }
   let pvBack = null;
   function pvOpen(id){
     if (!validId(id)) return;
     pvBack = document.activeElement;
-    $('pvH').textContent = 'Preview · ' + id;
+    $('pvH').textContent = 'Preview · ' + id + (POS[id] && POS[id].name ? ' · ' + POS[id].name : '');
+    $('pvFullLbl').textContent = isAfac(id) ? 'Open in Mexican Airstrips' : 'Open in Fly the Approach';
     $('pvFull').href = pvUrl(id, false);
     $('pvFrame').src = pvUrl(id, true);
     $('pvOvl').hidden = false; document.body.style.overflow = 'hidden';
@@ -2870,7 +2877,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
   <div class="pv-dlg">
     <div class="pv-head">
       <h2 id="pvH"></h2>
-      <a id="pvFull" href="#" target="_blank" rel="noopener"><span class="pv-full-lbl">Open in Fly the Approach</span> ↗</a>
+      <a id="pvFull" href="#" target="_blank" rel="noopener"><span class="pv-full-lbl" id="pvFullLbl">Open in Fly the Approach</span> ↗</a>
       <button class="btn" id="pvClose" type="button">Close</button>
     </div>
     <iframe class="pv-frame" id="pvFrame" title="Airport preview from Fly the Approach" allow="fullscreen"></iframe>
