@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Day's Flight Schedule V7.11 (14-Dec-2026, Wayne): an Arrive time within 60 min of sunset at that airport, or after it, gets a note beside it ("32 min before sunset 4:58 PM", red when after); tap for the sunset time; also on the PDF. Positions from the shared airport lookup; NOAA sunset equations. -->
 <!-- Day's Flight Schedule V7.10 (14-Dec-2026, Wayne): on phones the airport field no longer cuts off the ident (KSB/ for KSBA); its width follows the ident, 4 to 8 characters, plus the × button's room. -->
 <!-- Day's Flight Schedule V7.9 (12/13-Dec-2026, via Netlify preview; App Conventions §3j, Wayne): the airport bands use the GeezerGeek Pilot shared airport field (ggp-airport.js from the Control Panel): an ident (ICAO, FAA, private, OurAirports MX-0007, AFAC SQA/XSQA) or a name or city, one list as in Fly the Route; placeholder = the band's label (Origin airport, Stop 1 airport, Destination airport); standard width; text as typed; the band changes on a pick, Enter or leaving the field; nothing password managers read as login/contact. AFAC airstrips (XSQA) take the time zone of the nearest Mexican airport (mx-tz-points.json). Idents up to 8 characters. -->
 <!-- Day's Flight Schedule V7.8 (08-Dec-2026): on iPhone/iPad the Claude buttons go to claude.ai in the same page (no blank sheet); V7.7's sheet-close removed (iOS doesn't allow it). V7.6 (08-Dec-2026): a link carrying another browser's box goes to the mailbox before the same-browser hand-off (a stale Safari tab took the day). V7.5 (08-Dec-2026): mailbox: the Claude buttons make a one-time box id that Claude adds to its link (&box=); a link opened in another browser (iPhone: Safari, not the Control Panel window) leaves the day in that box on the sync server and the asking window fills it in. V7.4 (07-Dec-2026): no longer installable (Wayne: only the Control Panel is); manifest, install link and overlay removed, old service worker unregisters itself. V7.3 (07-Dec-2026): Install moved from the footer to a small link at the right of the title row, so the footer matches the other apps. V7.2 (07-Dec-2026): sign-in wait made iPhone-proof (request kept across a reload, retries after a failed check, checks at once on return), as Tracking v0.54. V7.1 (07-Dec-2026): sync by email address instead of a sync code (Tracking Piston GA Accidents' sign-in: emailed link + 6-digit code, 30 min; the asking page signs itself in). A device with an old code keeps syncing until it signs in; its list then moves to the account. Old codes stop on 01-Feb-2027. -->
@@ -121,6 +122,10 @@
   .gcmt .hometime{ font:400 12.5px 'IBM Plex Mono', monospace; color:var(--text-muted); white-space:nowrap; }
   @media (max-width:480px){ .gcmt{ flex-wrap:wrap; row-gap:0; } .gcmt .hometime{ font-size:11px; } }
   @media (max-width:380px){ .gcmt .hometime{ white-space:normal; min-width:0; } }
+  /* V7.11: sunset note beside an Arrive time: amber within the hour before sunset, red at or after it */
+  .gcmt .sunnote{ font:600 12px 'IBM Plex Sans', sans-serif; color:var(--amber); line-height:1.2; cursor:help; }
+  .gcmt .sunnote:empty{ display:none; }
+  .gcmt .sunnote.after{ color:#ff6b5e; }
   .band .tz{ font:500 11.5px 'IBM Plex Mono', monospace; color:var(--teal); white-space:nowrap; }
   .band .tz:empty{ display:none; }
   @media (max-width:480px){ .band .tz:not(.warn):not(:has(span:not(.tzu))){ display:none; } }
@@ -668,7 +673,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Day's Flight Schedule</h1>
-    <span class="ver mono">v7.10</span>
+    <span class="ver mono">v7.11</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Plan a flying day of up to five legs. Pick the time you want to plan around (wheels up, an arrival, or leaving home) and enter it, then each leg's airports, ETE and fuel. The schedule works out every clock time, from leaving home to arriving final destination.</p>
 
@@ -1033,6 +1038,7 @@ function scheduleRows(s){
     dur('Pattern / approach', 'pat', i, { fuel: i }, { aria: 'Pattern / approach ' + i });
     R.push({ t: 'band', k: i, cap: i === N ? 'Destination' : 'Stop ' + i });
     clock('arr' + i, 'Arrive', c => c.arrive[i], i === N, i);
+    R[R.length - 1].sun = true;   // V7.11: sunset note beside this arrival
     if (i < N){
       dur('Turnaround', 'turn', i, { note: { f: 'tnote', i: i, label: 'Note for stop ' + i } }, { aria: 'Turnaround ' + i });
       clock('wu' + (i + 1), 'Wheels Up ' + (i + 1), c => c.wheels[i + 1], true, i);
@@ -1042,6 +1048,49 @@ function scheduleRows(s){
   dur('Ground', 'ground');
   clock('dest', 'Arrive destination', c => c.home, true, N);
   return R;
+}
+// ---- V7.11 (14-Dec-2026, Wayne): sunset note beside an Arrive time within SUN_WARN min of sunset (or after it) ----
+// Positions come from the shared airport field's lookup (FAA / openAIP / OurAirports / AFAC); POS[id] = {lat, lon} or null.
+const SUN_WARN = 60, POS = {};
+// sunset in minutes after 00:00 UTC of date iso (may pass 1440 in the Americas); NOAA solar equations, about 1 min;
+// null where the sun doesn't set (or rise) that day
+function sunsetUtc(iso, lat, lon){
+  const [y, m, d] = iso.split('-').map(Number), R = Math.PI / 180;
+  const doy = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 0)) / 864e5), yl = (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 366 : 365;
+  let t = 720 - 4 * lon + 360;   // first guess, then once more at that time
+  for (let it = 0; it < 2; it++){
+    const g = 2 * Math.PI / yl * (doy - 1 + (t / 60 - 12) / 24);
+    const eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+    const dec = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+    const x = Math.cos(90.833 * R) / (Math.cos(lat * R) * Math.cos(dec)) - Math.tan(lat * R) * Math.tan(dec);
+    if (x < -1 || x > 1) return null;
+    t = 720 - 4 * (lon - Math.acos(x) / R) - eq;
+  }
+  return t;
+}
+const isoPlus = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+// arrival at airport k at m (airport 1's clock) -> { text, after, tip } or null
+function sunNote(c, s, k, m){
+  const z = c.tz && c.tz.k[k], h = c.tz && c.tz.k[0] && c.tz.k[0].off, p = POS[s.apts[k]];
+  if (m == null || !z || z.off == null || h == null || !p) return null;
+  const date = okDate(s.date) ? s.date : tomorrowIso();
+  const L = m + z.d, day = Math.floor(L / 1440), iso = isoPlus(date, day);   // local minutes at airport k from the plan date's midnight
+  const su = sunsetUtc(iso, p.lat, p.lon);
+  if (su == null) return null;
+  const set = su + z.off + day * 1440, diff = Math.round(L - set);
+  if (diff < -SUN_WARN) return null;
+  const st = fmtClock(Math.round(set)).t;   // sunset on airport k's own clock
+  return { after: diff >= 0, text: diff >= 0 ? (diff ? (diff > 59 ? fmtDur(diff) : diff + ' min') + ' after sunset ' + st : 'at sunset ' + st) : (-diff) + ' min before sunset ' + st,
+    tip: 'Sunset at ' + s.apts[k] + ': ' + st + ' local, ' + fmtDay(iso) + '\nFlagged when arrival is within ' + SUN_WARN + ' min of sunset, or after it.' };
+}
+function needPos(s, then){   // look up positions not yet known; recompute when any arrives
+  if (!window.GGPAirport) return;
+  for (let k = 1; k <= s.legs; k++){
+    const id = s.apts[k];
+    if (!id || id in POS) continue;
+    POS[id] = null;
+    GGPAirport.lookup(id).then(r => { if (r && r.lat != null && r.lon != null){ POS[id] = { lat: +r.lat, lon: +r.lon }; then(); } else delete POS[id]; }).catch(() => { delete POS[id]; });   // a miss is tried again on the next change
+  }
 }
 // "(10:06 AM KSBA)": airport 1's clock beside a local time, only where that airport's clock differs
 function homeNote(c, s, k, m){
@@ -1086,6 +1135,7 @@ function buildPdf(JsPDF, s){
       if (d.clock.key != null && s.anchor === d.clock.key){ r.cell = 'anchor'; r.val = A == null ? '--' : fmtClock(A).t; }
       else { const m = d.clock.fn(c); r.cell = 'calc'; if (m == null) r.val = '--'; else { const f = fmtClock(m); r.val = f.t; r.day = f.day; } }
       r.home = homeNote(c, s, d.clock.k, d.clock.home(c));
+      if (d.sun){ const n = sunNote(c, s, d.clock.k, d.clock.home(c)); if (n){ r.sun = n.text; r.sunAfter = n.after; } }
     } else { r.cell = 'in'; r.val = durTxt(fget(s, d.dur.f, d.dur.i)); }
     if (d.cmt){
       if (d.cmt.tag) r.tag = '<< start here';
@@ -1209,8 +1259,13 @@ function buildPdf(JsPDF, s){
         if (r.home){
           doc.setFont('courier', 'normal'); doc.setFontSize(fs * 0.95); doc.setTextColor.apply(doc, MUTED);
           doc.text(safe(r.home.replace(/\u2212/g, '-')), hx, base);
+          hx += doc.getTextWidth(r.home + '  ');
         }
-        if (r.tag || r.home){ /* drawn above */ } else if (r.lines && r.lines.length){
+        if (r.sun){   // V7.11
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(fs * 0.85); doc.setTextColor.apply(doc, r.sunAfter ? [190, 40, 40] : AMBER);
+          doc.text(safe(r.sun), hx, base);
+        }
+        if (r.tag || r.home || r.sun){ /* drawn above */ } else if (r.lines && r.lines.length){
           doc.setFont('helvetica', 'normal'); doc.setFontSize(fs * 0.92); doc.setTextColor.apply(doc, INK);
           if (r.lines.length === 1) doc.text(r.lines[0], cx, base);
           else { const lh = fs * 1.08; doc.text(r.lines[0], cx, cy + rh * 0.5 - lh * 0.15); doc.text(r.lines[1], cx, cy + rh * 0.5 + lh * 0.85); }
@@ -1523,6 +1578,7 @@ function stateFromArr(arr){
       if (d.cmt && d.cmt.tag){ const tg = el('span', 'tag'); tg.textContent = '\u25C2 start here'; cmt.appendChild(tg); }
       const h = el('span', 'hometime'); cmt.appendChild(h);
       ui.homes.push({ node: h, k: d.clock.k, fn: d.clock.home });
+      if (d.sun){ const sn = el('span', 'sunnote'); cmt.appendChild(sn); ui.suns.push({ node: sn, k: d.clock.k, fn: d.clock.home }); }
     }
     else if (d.cmt && d.cmt.tag){ cmt = el('span', 'tag'); cmt.textContent = '\u25C2 start here'; }
     else if (d.cmt && d.cmt.note){
@@ -1534,7 +1590,7 @@ function stateFromArr(arr){
   }
 
   function build(){
-    ui = { clocks: [], apts: [], vars: {}, homes: [] };
+    ui = { clocks: [], apts: [], vars: {}, homes: [], suns: [] };
     const T = $('timeline');
     T.innerHTML = '';
     scheduleRows(state).forEach(d => T.append(d.t === 'band' ? aptBand(d.k, d.cap) : rowFrom(d)));
@@ -1633,6 +1689,13 @@ function stateFromArr(arr){
     drawGlance(c);
     ui.clocks.forEach(x => setClock(x.node, x.fn(c)));
     ui.homes.forEach(x => { x.node.textContent = homeNote(c, state, x.k, x.fn(c)); });
+    ui.suns.forEach(x => {   // V7.11: sunset note (tap/hover shows the sunset time and the rule, App Conventions 3e)
+      const n = sunNote(c, state, x.k, x.fn(c));
+      x.node.textContent = n ? n.text : '';
+      x.node.classList.toggle('after', !!(n && n.after));
+      if (n) x.node.setAttribute('data-tip', n.tip); else x.node.removeAttribute('data-tip');
+    });
+    needPos(state, () => { clearTimeout(recompute.sunT); recompute.sunT = setTimeout(recompute, 50); });
     showDate();
     for (let k = 0; k <= state.legs; k++){
       const id = state.apts[k], a = ui.apts[k];
