@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Day's Flight Schedule V7.13 (21-Dec-2026, Wayne): also runs full screen under the Control Panel's own address (App Conventions 4-FS), for people who open the Control Panel from a Home Screen icon or as an installed app. Nothing changes in a browser tab. -->
 <!-- Day's Flight Schedule V7.12 (14-Dec-2026, Wayne, via Netlify preview): "Preview in 3D" link on each airport band ("3D" on phones) opens a pop-up with Fly the Approach in embed mode (?icao=&view=3d&embed=1): runways, pattern, visual approaches, 3-D first, Back to 2-D, Fly the approach; Open in Fly the Approach link; full screen on phones; loaded on tap, emptied on close. Cloned from Planning Emergency Airstrips' Preview pop-up (v0.26/v0.33). AFAC airstrips (XSBY) go to Mexican Airstrips' embed (?des=SBY&view=3d&embed=1) instead, as they aren't in OurAirports. No new outside services (Fly the Approach is his own app). -->
 <!-- Day's Flight Schedule V7.11 (14-Dec-2026, Wayne): an Arrive time within 60 min of sunset at that airport, or after it, gets a note beside it ("32 min before sunset 4:58 PM", red when after); tap for the sunset time; also on the PDF. Positions from the shared airport lookup; NOAA sunset equations. -->
 <!-- Day's Flight Schedule V7.10 (14-Dec-2026, Wayne): on phones the airport field no longer cuts off the ident (KSB/ for KSBA); its width follows the ident, 4 to 8 characters, plus the × button's room. -->
@@ -10,6 +11,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<script>
+// Under the Control Panel's address (full screen from a Home Screen icon or installed app; App Conventions 4-FS):
+// this app's own address, and its name for the counts
+(function () {
+  var under = /(^|--)geezer-geek-pilot-control-panel\.netlify\.app$/.test(location.hostname);
+  window.APP_ORIGIN = under ? 'https://days-flight-schedule.netlify.app' : location.origin;
+  if (under) window.ggpSite = 'days-flight-schedule';
+})();
+</script>
 <title>Day's Flight Schedule</title>
 <meta name="theme-color" content="#10141a">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
@@ -691,7 +701,7 @@ html body{ padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(
   <div class="ggp-nav-row"><nav id="ggpNav" class="ggp-nav" aria-label="GeezerGeek Pilot apps"></nav></div>
   <div class="title-row">
     <h1>Day's Flight Schedule</h1>
-    <span class="ver mono">v7.12</span>
+    <span class="ver mono">v7.13</span>
   </div>
   <p class="purpose-line"><span class="purpose-label">Purpose:</span> Plan a flying day of up to five legs. Pick the time you want to plan around (wheels up, an arrival, or leaving home) and enter it, then each leg's airports, ETE and fuel. The schedule works out every clock time, from leaving home to arriving final destination.</p>
 
@@ -1940,7 +1950,7 @@ function stateFromArr(arr){
   // 01-Feb-2027); its first signed-in sync sends the code, and the server merges that list into the account.
   const sync = (() => {
     const SKEY = 'dfs.sync.v1', DEMO_KEY = 'dfs.syncdemo.v2';
-    const ENDPOINT = '/.netlify/functions/sync';
+    const ENDPOINT = '.netlify/functions/sync';
     const TOMB_DAYS = 120;
     const demo = /(?:^\?|&)demo=1(?:&|$)/.test(location.search) || !/\.netlify\.app$/.test(location.hostname);
     let cfg = readCfg(), busy = false, again = false, timer = null, errText = '', moved = false;
@@ -2315,7 +2325,7 @@ function stateFromArr(arr){
   // ---- mailbox (V7.5): Claude's link may open in another browser (on iPhone it always opens in Safari, which shares
   // nothing with the Control Panel window). The page that asked Claude makes a one-time box id; Claude adds &box= to
   // the link; the page the link opens drops the day in that box on the sync server; this window picks it up.
-  const BOX_KEY = 'dfs.box', BOX_URL = '/.netlify/functions/sync?op=', BOX_HOURS = 6;
+  const BOX_KEY = 'dfs.box', BOX_URL = '.netlify/functions/sync?op=', BOX_HOURS = 6;
   let curBox = '';
   function newBox(){
     const a = new Uint8Array(32); crypto.getRandomValues(a);
@@ -2510,6 +2520,8 @@ function stateFromArr(arr){
     })();
   }
   function openPdf(blob){
+    // V7.13: full screen from a Home Screen icon has no way back from a PDF opened in this page
+    if (navigator.standalone && window.ggpSite){ say('The share sheet did not open. Tap Print / PDF again.'); return; }
     // A blob: URL opened in a *new* tab often comes up blank on iOS Safari (the new tab doesn't share
     // the memory that holds the blob). Navigating the current tab is the reliable path: Safari's own
     // PDF viewer opens in-place, with its own Share/Print icon.
@@ -2597,7 +2609,8 @@ function stateFromArr(arr){
 
 // ---- V7.4 (07-Dec-2026): not installable any more (only the Control Panel is, App Conventions §8). Remove the
 // old service worker and its cache from browsers that installed V5-V7.3.
-if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+// V7.13: not under the Control Panel's address, where the only service worker is the Control Panel's own.
+if (!window.ggpSite && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
 </script>
 <!-- GGP-FOOTER-JS START v1.21 · 13-Dec-2026 · shared footer script, App Conventions §6a/§6b · master: Control Panel repo tools/ggp-footer -->
 <script>
@@ -2618,11 +2631,12 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
     try {
       let vid = '', fresh = 0;
       try {
-        vid = localStorage.getItem('ggp-vid') || '';
+        const VK = window.ggpSite ? 'ggp-vid.' + window.ggpSite : 'ggp-vid';   // an app under the Control Panel's address keeps its own id
+        vid = localStorage.getItem(VK) || '';
         if (!/^[0-9a-f]{16}$/.test(vid)) {
           vid = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
-          localStorage.setItem('ggp-vid', vid);
-          fresh = !evName && localStorage.getItem('ggp-vid') === vid ? 1 : 0;
+          localStorage.setItem(VK, vid);
+          fresh = !evName && localStorage.getItem(VK) === vid ? 1 : 0;
         }
       } catch (e) { vid = ''; }
       const ua = navigator.userAgent || '';
@@ -2631,7 +2645,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
       const hs = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone ? 1 : 0;
       let ref = '';
       try { ref = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) {}
-      const body = JSON.stringify({ app: location.hostname.split('.')[0].replace(/^[a-z0-9-]+--/, ''), ev: evName, vid, fresh, dev, hs, ref,
+      const body = JSON.stringify({ app: window.ggpSite || location.hostname.split('.')[0].replace(/^[a-z0-9-]+--/, ''), ev: evName, vid, fresh, dev, hs, ref,
         es: window.ggpLang && window.ggpLang.es ? 1 : 0 });
       const url = (test ? location.origin + '/' : 'https://geezer-geek-pilot-control-panel.netlify.app/') + 'api/hit';
       // text/plain body, so no CORS preflight; sendBeacon also survives the page closing or the mail app taking over
@@ -2841,6 +2855,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
 })();
 </script>
 <script src="https://geezer-geek-pilot-control-panel.netlify.app/ggp-nav.js" defer></script>
+<script src="https://geezer-geek-pilot-control-panel.netlify.app/ggp-fullscreen.js" defer></script>
 <!-- GGP-FOOTER-JS END -->
 <script>
   // ---------- GGP point tips v1 (App Conventions): any SVG/HTML element with data-tip="line 1\nline 2…" shows a small card ----------
